@@ -77,6 +77,9 @@ async function fork(t, network, label) {
   }
   let nonce = 0;
   async function swapArgs(version, side, amountIn) {
+    // The contracts need each order of a wallet to carry a later quote time than the one before. Two blocks mined in the
+    // same wall-clock second share a timestamp on Anvil, which made this test fail now and then with InvalidQuote.
+    await clock.increaseTime({ seconds: 2 });
     await clock.mine({ blocks: 1 });
     const { timestamp } = await pub.getBlock({ blockTag: 'latest' });
     return [version, `0x${(++nonce).toString(16).padStart(2, '0').repeat(32)}`, side, amountIn, 0n, timestamp + 120n];

@@ -1,0 +1,20 @@
+{
+  "chainId": 133,
+  "contracts": {
+    "HskStrategyStudioV2": {
+      "address": "0x4962b079815adab6ce0370210662f491aa69839b",
+      "compiler": "v0.8.30+commit.73712a01",
+      "contractUrl": "https://testnet-explorer.hskchain.net/address/0x4962b079815adab6ce0370210662f491aa69839b?tab=contract"
+    },
+    "HskWalletExecutorV3": {
+      "address": "0x6cbb73d63367abec3d5f6a921f292fac25376aa7",
+      "compiler": "v0.8.30+commit.73712a01",
+      "contractUrl": "https://testnet-explorer.hskchain.net/address/0x6cbb73d63367abec3d5f6a921f292fac25376aa7?tab=contract"
+    },
+    "HskLiveQuoteReporter": {
+      "address": "0x7D0f0565211f81bFA70f75A76E5c0703d00ce5ee",
+      "compiler": "v0.8.30+commit.73712a01",
+      "contractUrl": "https://testnet-explorer.hskchain.net/address/0x7D0f0565211f81bFA70f75A76E5c0703d00ce5ee?tab=contract"
+    }
+  }
+}

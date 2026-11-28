@@ -1,0 +1,205 @@
+{
+  "chainId": 133,
+  "compiler": "0.8.30+commit.73712a01.Emscripten.clang",
+  "buildHash": "0x3ec6f9a612f365a6b439dc97000eb7249212033dd0b46af3230eb0d4ff565464",
+  "deployer": "0xe456677B8Cc15B3791a49dD6dA0aD458fCB00103",
+  "supersedes": "testnet-live2-deployment.json (HskStrategyStudioV2 + HskWalletExecutorV3: the target weight decided the side)",
+  "contracts": {
+    "HskStrategyStudioV3": {
+      "address": "0xdbc21e9048e7536b9880a4f33ba1de9cb036334a",
+      "sourcePath": "contracts/HskStrategyStudioV3.sol",
+      "transactionHash": "0x2ad0fa2b100d43022ff0da22a104f426aa3a6ff9c74cd2670529e4355f1d5108",
+      "blockNumber": 36333544,
+      "contractUrl": "https://testnet-explorer.hskchain.net/address/0xdbc21e9048e7536b9880a4f33ba1de9cb036334a",
+      "transactionUrl": "https://testnet-explorer.hskchain.net/tx/0x2ad0fa2b100d43022ff0da22a104f426aa3a6ff9c74cd2670529e4355f1d5108"
+    },
+    "HskWalletExecutorV4": {
+      "address": "0x6fab52e5b5e642f449e6fe1d4ff7d97ad9dfe98c",
+      "sourcePath": "contracts/HskWalletExecutorV4.sol",
+      "transactionHash": "0x64c1c35fc24985bed8ee35a1f89ea9dcb96978ebbfdee5c5fbf2608dede40ecd",
+      "blockNumber": 36333548,
+      "contractUrl": "https://testnet-explorer.hskchain.net/address/0x6fab52e5b5e642f449e6fe1d4ff7d97ad9dfe98c",
+      "transactionUrl": "https://testnet-explorer.hskchain.net/tx/0x64c1c35fc24985bed8ee35a1f89ea9dcb96978ebbfdee5c5fbf2608dede40ecd"
+    },
+    "HskLiveQuoteReporter": {
+      "address": "0x668c6B15Ff9790f259f65112FDA216b610cf1BFB",
+      "sourcePath": "contracts/HskLiveQuoteReporter.sol",
+      "createdBy": "0x6fab52e5b5e642f449e6fe1d4ff7d97ad9dfe98c",
+      "contractUrl": "https://testnet-explorer.hskchain.net/address/0x668c6B15Ff9790f259f65112FDA216b610cf1BFB"
+    }
+  },
+  "executorConstructorArgs": {
+    "studio": "0xdbc21e9048e7536b9880a4f33ba1de9cb036334a",
+    "pool": "0xc076FB478b77633736738579c7f48D2539604a50",
+    "router": "0xa6914E66690c6794244B5f66a09eAEbf66254237",
+    "whsk": "0xCA8aAceEC5Db1e91B9Ed3a344bA026c4a2B3ebF6",
+    "usdt": "0x98B6173A8B7DFc52ce8bc88f1184a918A1CCaa4F",
+    "fee": 3000,
+    "oracle": "0x0000000000000000000000000000000000000000",
+    "maxDeviationBps": 300,
+    "maxOracleAge": 86400,
+    "maxSlippageBps": 100
+  },
+  "dashboard": {
+    "studio": "0xdbc21e9048e7536b9880a4f33ba1de9cb036334a",
+    "executor": "0x6fab52e5b5e642f449e6fe1d4ff7d97ad9dfe98c",
+    "reporter": "0x668c6B15Ff9790f259f65112FDA216b610cf1BFB",
+    "whsk": "0xCA8aAceEC5Db1e91B9Ed3a344bA026c4a2B3ebF6",
+    "usdt": "0x98B6173A8B7DFc52ce8bc88f1184a918A1CCaa4F",
+    "router": "0xa6914E66690c6794244B5f66a09eAEbf66254237",
+    "quoter": "0x73820d9eE5Bf1BfcD429580320FC7A374E8fa1cC"
+  },
+  "swapDemo": {
+    "owner": "0xe456677B8Cc15B3791a49dD6dA0aD458fCB00103",
+    "orderCapMicroUsdt": 5000000,
+    "setup": {
+      "approvePolicy30": "https://testnet-explorer.hskchain.net/tx/0x973b52a5669fcae827e7cac28cc4d763f904ed2dd65bb8ad73970ebb8163063d"
+    },
+    "sell": {
+      "approveToken": "https://testnet-explorer.hskchain.net/tx/0x485de31c6cefdd5eb0c3b100426b78d6218ad36cfe5e8edd44e91a59790d686a",
+      "swapOrder": "https://testnet-explorer.hskchain.net/tx/0x317e5b8ef76791fbc97922b28e14403f3862131da2388b9d93ffa2c0a1315249",
+      "transactionHash": "0x317e5b8ef76791fbc97922b28e14403f3862131da2388b9d93ffa2c0a1315249",
+      "gasUsed": 306691,
+      "decision": "Sell",
+      "guard": "Off",
+      "events": {
+        "QuoteReported": {
+          "owner": "0xe456677B8Cc15B3791a49dD6dA0aD458fCB00103",
+          "version": "1",
+          "quoteId": "1",
+          "price": "54232496",
+          "hourChangeBps": 0,
+          "observedAt": "1795853776"
+        },
+        "WeightChecked": {
+          "owner": "0xe456677B8Cc15B3791a49dD6dA0aD458fCB00103",
+          "version": "1",
+          "quoteId": "1",
+          "whsk": "19196136709874870",
+          "usdt": "580924",
+          "whskValue": "1041054",
+          "weightBps": 6418,
+          "targetBps": 3000
+        },
+        "DecisionRecorded": {
+          "owner": "0xe456677B8Cc15B3791a49dD6dA0aD458fCB00103",
+          "version": "1",
+          "quoteId": "1",
+          "decision": 1,
+          "requested": "542324",
+          "amount": "542324",
+          "fee": "0"
+        },
+        "LivePriceChecked": {
+          "owner": "0xe456677B8Cc15B3791a49dD6dA0aD458fCB00103",
+          "orderId": "0x9e6ebed59dd7f7f800d0b73b46c42afb691c6e6b7d5dadaf809d7d673e8714f9",
+          "quoteId": "1",
+          "dexPrice": "54232496",
+          "hourChangeBps": 0,
+          "twapAvailable": true,
+          "spotTick": -39935,
+          "twapTick": -39935,
+          "oraclePrice": "0",
+          "oracleUpdatedAt": "0",
+          "deviationBps": 0,
+          "guard": 1
+        },
+        "SwapExecuted": {
+          "owner": "0xe456677B8Cc15B3791a49dD6dA0aD458fCB00103",
+          "orderId": "0x9e6ebed59dd7f7f800d0b73b46c42afb691c6e6b7d5dadaf809d7d673e8714f9",
+          "side": 1,
+          "tokenIn": "0xCA8aAceEC5Db1e91B9Ed3a344bA026c4a2B3ebF6",
+          "tokenOut": "0x98B6173A8B7DFc52ce8bc88f1184a918A1CCaa4F",
+          "amountIn": "10000000000000000",
+          "amountOut": "540685700269144186",
+          "minOut": "537982271767798465",
+          "dexPrice": "54232496"
+        },
+        "OrderRecorded": {
+          "owner": "0xe456677B8Cc15B3791a49dD6dA0aD458fCB00103",
+          "orderId": "0x9e6ebed59dd7f7f800d0b73b46c42afb691c6e6b7d5dadaf809d7d673e8714f9",
+          "version": "1",
+          "side": 1,
+          "decision": 1,
+          "requested": "542324",
+          "amount": "542324"
+        }
+      }
+    },
+    "buy": {
+      "approveToken": "https://testnet-explorer.hskchain.net/tx/0x5ec163536d2f04429453cfe7cedd0f0ab19cf617d4f1596ace08e07fa933851a",
+      "swapOrder": "https://testnet-explorer.hskchain.net/tx/0x5d980eee8a1b861bd2d2cffb3db638abe26dd8c498d1d7f9f7550fc2e567ce2d",
+      "transactionHash": "0x5d980eee8a1b861bd2d2cffb3db638abe26dd8c498d1d7f9f7550fc2e567ce2d",
+      "gasUsed": 255196,
+      "decision": "Buy",
+      "guard": "Off",
+      "events": {
+        "QuoteReported": {
+          "owner": "0xe456677B8Cc15B3791a49dD6dA0aD458fCB00103",
+          "version": "1",
+          "quoteId": "2",
+          "price": "54230031",
+          "hourChangeBps": 0,
+          "observedAt": "1795853790"
+        },
+        "WeightChecked": {
+          "owner": "0xe456677B8Cc15B3791a49dD6dA0aD458fCB00103",
+          "version": "1",
+          "quoteId": "2",
+          "whsk": "9196136709874870",
+          "usdt": "1121610",
+          "whskValue": "498706",
+          "weightBps": 3077,
+          "targetBps": 3000
+        },
+        "DecisionRecorded": {
+          "owner": "0xe456677B8Cc15B3791a49dD6dA0aD458fCB00103",
+          "version": "1",
+          "quoteId": "2",
+          "decision": 0,
+          "requested": "500000",
+          "amount": "500000",
+          "fee": "0"
+        },
+        "LivePriceChecked": {
+          "owner": "0xe456677B8Cc15B3791a49dD6dA0aD458fCB00103",
+          "orderId": "0x1d786c02915a70963484918785309ebf1795877e6f632d1f2e65280fc1830693",
+          "quoteId": "2",
+          "dexPrice": "54230031",
+          "hourChangeBps": 0,
+          "twapAvailable": true,
+          "spotTick": -39935,
+          "twapTick": -39935,
+          "oraclePrice": "0",
+          "oracleUpdatedAt": "0",
+          "deviationBps": 0,
+          "guard": 1
+        },
+        "SwapExecuted": {
+          "owner": "0xe456677B8Cc15B3791a49dD6dA0aD458fCB00103",
+          "orderId": "0x1d786c02915a70963484918785309ebf1795877e6f632d1f2e65280fc1830693",
+          "side": 0,
+          "tokenIn": "0x98B6173A8B7DFc52ce8bc88f1184a918A1CCaa4F",
+          "tokenOut": "0xCA8aAceEC5Db1e91B9Ed3a344bA026c4a2B3ebF6",
+          "amountIn": "500000000000000000",
+          "amountOut": "9192131045171887",
+          "minOut": "9146170389946027",
+          "dexPrice": "54230031"
+        },
+        "OrderRecorded": {
+          "owner": "0xe456677B8Cc15B3791a49dD6dA0aD458fCB00103",
+          "orderId": "0x1d786c02915a70963484918785309ebf1795877e6f632d1f2e65280fc1830693",
+          "version": "1",
+          "side": 0,
+          "decision": 0,
+          "requested": "500000",
+          "amount": "500000"
+        }
+      }
+    },
+    "ownerBalancesAfter": {
+      "whsk": "18388267755046757",
+      "usdt": "621610621591782284"
+    }
+  }
+}

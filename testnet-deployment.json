@@ -1,0 +1,13 @@
+{
+  "chainId": 133,
+  "contractName": "HskStrategyStudio",
+  "sourcePath": "contracts/HskStrategyStudio.sol",
+  "compiler": "0.8.30+commit.73712a01.Emscripten.clang",
+  "address": "0xc27bdbc52eee2370a42e6455ff7697a64a3e9812",
+  "deployer": "0xe456677B8Cc15B3791a49dD6dA0aD458fCB00103",
+  "transactionHash": "0x4b258f2949334272ad108cbe39c6e2a63329ba1850c4d9f0e0301bff0cf7f457",
+  "blockNumber": 36114807,
+  "buildHash": "0xa15b52092e1db7f6a4aacde5febe70cd119bd8a818647be8f1827a2745f8e5b3",
+  "contractUrl": "https://testnet-explorer.hskchain.net/address/0xc27bdbc52eee2370a42e6455ff7697a64a3e9812",
+  "transactionUrl": "https://testnet-explorer.hskchain.net/tx/0x4b258f2949334272ad108cbe39c6e2a63329ba1850c4d9f0e0301bff0cf7f457"
+}

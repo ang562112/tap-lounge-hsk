@@ -1,0 +1,34 @@
+:root { color-scheme: dark; font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: #12101a; color: #f5eeff; }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; background: radial-gradient(ellipse at top, #2b2142 0, #12101a 60%); }
+main { max-width: 44rem; padding: 56px 24px 32px; margin: 0 auto; }
+h1 { font-size: clamp(1.9rem, 6vw, 3rem); margin: 8px 0; letter-spacing: -.04em; }
+h2 { font-size: 1.05rem; margin: 0 0 4px; }
+p, output { color: #c3b5d3; line-height: 1.6; }
+p { margin: 0; }
+.network { color: #d2acff; font-weight: 700; font-size: .85rem; }
+.wallet { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 28px 0 14px; }
+output, .proof { overflow-wrap: anywhere; }
+ol { list-style: none; display: grid; gap: 10px; padding: 0; margin: 0; }
+li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid #554369; border-radius: 12px; background: #1f192b; padding: 16px; }
+li p { font-size: .88rem; }
+button { border: 1px solid transparent; border-radius: 8px; background: #d9b8ff; color: #1b102a; font: inherit; font-weight: 700; padding: 8px 15px; cursor: pointer; }
+.secondary { border-color: #716189; background: #2b2140; color: #f5eeff; }
+button:disabled { opacity: .48; cursor: default; }
+a { color: #d9b8ff; }
+.proof { width: 100%; font-size: .85rem; display: flex; flex-wrap: wrap; gap: 10px; }
+[hidden] { display: none !important; }
+#progress { margin: 14px 0; color: #e0cef0; min-height: 1.3em; overflow-wrap: anywhere; }
+#recovery { display: grid; justify-items: start; gap: 12px; }
+#recovery summary { cursor: pointer; color: #d9b8ff; }
+#recover { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+input, select { background: #21192c; border: 1px solid #716189; border-radius: 8px; padding: 8px; color: #f5eeff; min-width: 8rem; flex: 1; }
+#signature { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.notes { margin-top: 28px; display: grid; gap: 10px; }
+.notes h2 { margin-top: 8px; }
+.notes ol { display: block; list-style: decimal; padding-left: 1.3rem; }
+.notes li { display: list-item; border: 0; background: none; padding: 2px 0; color: #c3b5d3; font-size: .9rem; line-height: 1.6; }
+.notes code, dd { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .82rem; overflow-wrap: anywhere; }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; width: 100%; font-size: .85rem; }
+dt { color: #d2acff; }
+dd { margin: 0; color: #e0cef0; }

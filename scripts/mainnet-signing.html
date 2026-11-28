@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pokki Lounge · HSK 메인넷 배포</title>
+  <link rel="stylesheet" href="/app.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="network">HSK Chain 메인넷 · 177</p>
+      <h1>전략 작업실 배포</h1>
+      <p>온체인 모의 주문 v1의 전략 계약과 지갑 실행 계약을 배포합니다. 두 건 모두 실제 HSK 가스가 사용됩니다.</p>
+    </header>
+    <section class="wallet" aria-label="배포 지갑">
+      <label id="walletChoice" hidden>사용할 지갑 <select id="walletProvider" aria-label="사용할 지갑"></select></label>
+      <button id="connect" type="button" class="secondary">지갑 연결</button>
+      <output id="account">배포 지갑을 연결해 주세요.</output>
+    </section>
+    <ol>
+      <li>
+        <div><h2>전략 계약</h2><p>승인 정책, 모의 잔고, 거래 한도와 주문 판단 기록</p></div>
+        <button id="studio" data-step="HskStrategyStudio" type="button" disabled>전략 계약 서명</button>
+        <div id="studioProof" class="proof" hidden></div>
+      </li>
+      <li>
+        <div><h2>지갑 실행 계약</h2><p>전략 계약에 연결되는 사용자 서명 주문 경로</p></div>
+        <button id="executor" data-step="HskWalletExecutor" data-after="HskStrategyStudio" type="button" disabled>실행 계약 서명</button>
+        <div id="executorProof" class="proof" hidden></div>
+      </li>
+    </ol>
+    <section id="progress" aria-live="polite"></section>
+    <section id="signature" hidden>
+      <button id="sign" type="button">지갑 서명창 열기</button>
+      <button id="discard" class="secondary" type="button">준비 취소</button>
+    </section>
+    <div id="recovery" hidden>
+      <p>지갑 확인창이 보이면 거래를 승인하세요. 확인창이 닫혔고 지갑에 전송한 배포 거래가 없다면 다시 열 수 있어요.</p>
+      <button id="retry" class="secondary" type="button">지갑 확인창 다시 열기</button>
+      <details>
+        <summary>이미 보낸 거래 복구</summary>
+        <form id="recover">
+          <label for="hash">지갑 활동에 표시된 배포 거래 해시</label>
+          <input id="hash" name="hash" placeholder="0x…" pattern="0x[0-9a-fA-F]{64}" required>
+          <button class="secondary" type="submit">거래 확인</button>
+        </form>
+      </details>
+    </div>
+  </main>
+</body>
+</html>

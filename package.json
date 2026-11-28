@@ -1,0 +1,27 @@
+{
+  "name": "tap-lounge-hsk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/compile.mjs",
+    "test": "node --test",
+    "deploy:testnet": "node scripts/deploy-testnet.mjs",
+    "build:live": "node scripts/compile-live.mjs",
+    "deploy:testnet-live": "node scripts/deploy-testnet-live.mjs",
+    "sign:mainnet-live": "node scripts/mainnet-signing.mjs --live",
+    "verify:live": "node scripts/verify-live.mjs",
+    "deploy:testnet-live2": "node scripts/deploy-testnet-live2.mjs",
+    "deploy:testnet-live3": "node scripts/deploy-testnet-live3.mjs",
+    "test:offline": "HSK_SKIP_FORK=1 node --test"
+  },
+  "dependencies": {
+    "solc": "0.8.30",
+    "viem": "2.58.4"
+  },
+  "devDependencies": {
+    "@foundry-rs/anvil": "1.7.1"
+  },
+  "description": "TAP Lounge x HSK Chain: owner-signed HSKSwap orders inside an on-chain risk policy, plus the lounge agent code that drives them.",
+  "license": "MIT"
+}

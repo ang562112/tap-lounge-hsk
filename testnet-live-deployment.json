@@ -1,0 +1,96 @@
+{
+  "chainId": 133,
+  "compiler": "0.8.30+commit.73712a01.Emscripten.clang",
+  "buildHash": "0x1080727e9e38a9e9db9b820f0e8a16ff1d94fd7727c48a7471ee06dbf390dbc5",
+  "deployer": "0xe456677B8Cc15B3791a49dD6dA0aD458fCB00103",
+  "contracts": {
+    "HskWalletExecutorV2": {
+      "address": "0x5fa3ff114de7e68b080bb8adfc7778a20830cdef",
+      "sourcePath": "contracts/HskWalletExecutorV2.sol",
+      "transactionHash": "0x16d636a3eac1a161d5ff78b3e373b11d8a4ff3ed2d5273da93baa8b79c3b3bd9",
+      "blockNumber": 36289789,
+      "contractUrl": "https://testnet-explorer.hskchain.net/address/0x5fa3ff114de7e68b080bb8adfc7778a20830cdef",
+      "transactionUrl": "https://testnet-explorer.hskchain.net/tx/0x16d636a3eac1a161d5ff78b3e373b11d8a4ff3ed2d5273da93baa8b79c3b3bd9"
+    },
+    "HskLiveQuoteReporter": {
+      "address": "0x15Cca2D719393fD822be30e8838ef302F689a676",
+      "sourcePath": "contracts/HskLiveQuoteReporter.sol",
+      "createdBy": "0x5fa3ff114de7e68b080bb8adfc7778a20830cdef",
+      "contractUrl": "https://testnet-explorer.hskchain.net/address/0x15Cca2D719393fD822be30e8838ef302F689a676"
+    }
+  },
+  "constructorArgs": {
+    "studio": "0xc27bdbc52eee2370a42e6455ff7697a64a3e9812",
+    "pool": "0xc076FB478b77633736738579c7f48D2539604a50",
+    "router": "0xa6914E66690c6794244B5f66a09eAEbf66254237",
+    "whsk": "0xCA8aAceEC5Db1e91B9Ed3a344bA026c4a2B3ebF6",
+    "usdt": "0x98B6173A8B7DFc52ce8bc88f1184a918A1CCaa4F",
+    "fee": 3000,
+    "oracle": "0x0000000000000000000000000000000000000000",
+    "maxDeviationBps": 300,
+    "maxOracleAge": 86400,
+    "maxSlippageBps": 100
+  },
+  "dashboard": {
+    "studio": "0xc27bdbc52eee2370a42e6455ff7697a64a3e9812",
+    "executor": "0x5fa3ff114de7e68b080bb8adfc7778a20830cdef",
+    "reporter": "0x15Cca2D719393fD822be30e8838ef302F689a676"
+  },
+  "quoteAtDeploy": {
+    "dexPriceMicroUsdt": 54211335,
+    "hourChangeBps": 0,
+    "twapAvailable": true,
+    "guard": "Off"
+  },
+  "swapDemo": {
+    "owner": "0xe456677B8Cc15B3791a49dD6dA0aD458fCB00103",
+    "policyVersion": 2,
+    "targetBps": 3000,
+    "orderCapMicroUsdt": 5000000,
+    "transactions": {
+      "approvePolicy": "https://testnet-explorer.hskchain.net/tx/0x55f106517f72058c4d44f0b1d2a852a7fc9e9adbc591b11ced4da86e6e44ff05",
+      "wrapHsk": "https://testnet-explorer.hskchain.net/tx/0xd61d01ab99b294e470a9e080af4aa13788d2d09ea5612e31fc4218155468975e",
+      "approveWhsk": "https://testnet-explorer.hskchain.net/tx/0xfab504bbcfb3274a9993b2ab428941b6d0fc6488e2f1fcd039ac46d9835cc30f",
+      "swapOrder": "https://testnet-explorer.hskchain.net/tx/0x9f2017760ea75bf737a219987309076b4c83d02197655082e8801e63df0b79f3"
+    },
+    "swapTransactionHash": "0x9f2017760ea75bf737a219987309076b4c83d02197655082e8801e63df0b79f3",
+    "swapGasUsed": 267862,
+    "decision": "Sell",
+    "events": {
+      "LivePriceChecked": {
+        "owner": "0xe456677B8Cc15B3791a49dD6dA0aD458fCB00103",
+        "orderId": "0x4e5a1368535ab277a329ecfae08abd7f8d213a6937955739f0b36a38e6497811",
+        "quoteId": "5",
+        "dexPrice": "54211335",
+        "hourChangeBps": 0,
+        "twapAvailable": true,
+        "spotTick": -39931,
+        "twapTick": -39931,
+        "oraclePrice": "0",
+        "oracleUpdatedAt": "0",
+        "deviationBps": 0,
+        "guard": 1
+      },
+      "SwapExecuted": {
+        "owner": "0xe456677B8Cc15B3791a49dD6dA0aD458fCB00103",
+        "orderId": "0x4e5a1368535ab277a329ecfae08abd7f8d213a6937955739f0b36a38e6497811",
+        "side": 1,
+        "tokenIn": "0xCA8aAceEC5Db1e91B9Ed3a344bA026c4a2B3ebF6",
+        "tokenOut": "0x98B6173A8B7DFc52ce8bc88f1184a918A1CCaa4F",
+        "amountIn": "10000000000000000",
+        "amountOut": "540474738747051923",
+        "minOut": "537772365053316663",
+        "dexPrice": "54211335"
+      },
+      "OrderRecorded": {
+        "owner": "0xe456677B8Cc15B3791a49dD6dA0aD458fCB00103",
+        "orderId": "0x4e5a1368535ab277a329ecfae08abd7f8d213a6937955739f0b36a38e6497811",
+        "version": "2",
+        "side": 1,
+        "decision": 1,
+        "requested": "542113",
+        "amount": "542113"
+      }
+    }
+  }
+}

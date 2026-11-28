@@ -1,0 +1,15 @@
+{
+  "chainId": 133,
+  "contractName": "HskWalletExecutor",
+  "sourcePath": "contracts/HskWalletExecutor.sol",
+  "compiler": "0.8.30+commit.73712a01.Emscripten.clang",
+  "address": "0x42de814021101a9b354555c38dfb72ed7eb88471",
+  "deployer": "0xe456677B8Cc15B3791a49dD6dA0aD458fCB00103",
+  "studio": "0xc27bdbc52eee2370a42e6455ff7697a64a3e9812",
+  "reporter": "0x2699E103972A04AE1304775bE278A11C446Ffc7A",
+  "transactionHash": "0xe8f57e0ac2289b74d40530b8c8e918f3903ec72cfb23917bb4534dd185428e52",
+  "blockNumber": 36115082,
+  "buildHash": "0xdd7fea0d341efc4fc9ac5fa69f83ae0b9be63d00b894835184284d5080b8aa56",
+  "contractUrl": "https://testnet-explorer.hskchain.net/address/0x42de814021101a9b354555c38dfb72ed7eb88471",
+  "transactionUrl": "https://testnet-explorer.hskchain.net/tx/0xe8f57e0ac2289b74d40530b8c8e918f3903ec72cfb23917bb4534dd185428e52"
+}

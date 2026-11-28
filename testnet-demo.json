@@ -1,0 +1,182 @@
+{
+  "chainId": 133,
+  "address": "0xc27bdbc52eee2370a42e6455ff7697a64a3e9812",
+  "workspace": "0xe456677B8Cc15B3791a49dD6dA0aD458fCB00103",
+  "receipts": [
+    {
+      "name": "Test agent gas funding",
+      "hash": "0xdaee90a88d7c2674321fc2e541cb1a87787f6b2c16ec02a6ee47b893fd538fb8",
+      "blockNumber": "36114827"
+    },
+    {
+      "name": "Policy approval",
+      "hash": "0x370cfcc6c9a77f1786acc3a8d7f5be85c6163ac88543badf5e9104841371729c",
+      "blockNumber": "36114829",
+      "event": {
+        "eventName": "Approved",
+        "args": {
+          "owner": "0xe456677B8Cc15B3791a49dD6dA0aD458fCB00103",
+          "version": "1",
+          "agent": "0xe78C0Ee5C322965Ee18184B2bcb9C8C6d7CEDa7e",
+          "reporter": "0xe456677B8Cc15B3791a49dD6dA0aD458fCB00103",
+          "targetBps": 3000,
+          "orderCap": "5000000",
+          "crashBps": 500
+        }
+      }
+    },
+    {
+      "name": "Expired quote held quote",
+      "hash": "0x22cba8ff797cfdc603a1a3710c37ecabd4d7ca6bb4fbfe76e1e4cce7fdb6f92c",
+      "blockNumber": "36114831",
+      "event": {
+        "eventName": "QuoteReported",
+        "args": {
+          "owner": "0xe456677B8Cc15B3791a49dD6dA0aD458fCB00103",
+          "version": "1",
+          "quoteId": "1",
+          "price": "100000",
+          "hourChangeBps": 0,
+          "observedAt": "1795416214"
+        }
+      }
+    },
+    {
+      "name": "Expired quote held",
+      "hash": "0x85256f7c5c383841519323e51480633c5607eff15e1146807b6774e2121874d3",
+      "blockNumber": "36114833",
+      "event": {
+        "eventName": "DecisionRecorded",
+        "args": {
+          "owner": "0xe456677B8Cc15B3791a49dD6dA0aD458fCB00103",
+          "version": "1",
+          "quoteId": "1",
+          "decision": 4,
+          "requested": "0",
+          "amount": "0",
+          "fee": "0"
+        }
+      }
+    },
+    {
+      "name": "Approved simulated sell quote",
+      "hash": "0x7e1b0e79ad24dfd15ff03b876e12273ef0740537e342e04e86d3d0c1e9127975",
+      "blockNumber": "36114835",
+      "event": {
+        "eventName": "QuoteReported",
+        "args": {
+          "owner": "0xe456677B8Cc15B3791a49dD6dA0aD458fCB00103",
+          "version": "1",
+          "quoteId": "2",
+          "price": "100000",
+          "hourChangeBps": 0,
+          "observedAt": "1795416322"
+        }
+      }
+    },
+    {
+      "name": "Approved simulated sell",
+      "hash": "0x7875b84a8b7a8e17bc7744cd8eca957750e4fd505afb6227e3fff405d4720176",
+      "blockNumber": "36114837",
+      "event": {
+        "eventName": "DecisionRecorded",
+        "args": {
+          "owner": "0xe456677B8Cc15B3791a49dD6dA0aD458fCB00103",
+          "version": "1",
+          "quoteId": "2",
+          "decision": 1,
+          "requested": "0",
+          "amount": "5000000",
+          "fee": "15000"
+        }
+      }
+    },
+    {
+      "name": "Order cap blocked quote",
+      "hash": "0x0e846e2654ff4b88ad448a9851717622d9e137f701804abe8e4517d3f6d0196c",
+      "blockNumber": "36114839",
+      "event": {
+        "eventName": "QuoteReported",
+        "args": {
+          "owner": "0xe456677B8Cc15B3791a49dD6dA0aD458fCB00103",
+          "version": "1",
+          "quoteId": "3",
+          "price": "100000",
+          "hourChangeBps": 0,
+          "observedAt": "1795416330"
+        }
+      }
+    },
+    {
+      "name": "Order cap blocked",
+      "hash": "0xad5e72daa2e17ae779afedad21667206ddf8ea1ab182f836b817a41e9a75220a",
+      "blockNumber": "36114841",
+      "event": {
+        "eventName": "DecisionRecorded",
+        "args": {
+          "owner": "0xe456677B8Cc15B3791a49dD6dA0aD458fCB00103",
+          "version": "1",
+          "quoteId": "3",
+          "decision": 5,
+          "requested": "6000000",
+          "amount": "0",
+          "fee": "0"
+        }
+      }
+    },
+    {
+      "name": "Crash buy held quote",
+      "hash": "0xb12bcd91e411187bd123bb49348c979d344ca863b977eed2c9245b033e7e9205",
+      "blockNumber": "36114843",
+      "event": {
+        "eventName": "QuoteReported",
+        "args": {
+          "owner": "0xe456677B8Cc15B3791a49dD6dA0aD458fCB00103",
+          "version": "1",
+          "quoteId": "4",
+          "price": "40000",
+          "hourChangeBps": -6000,
+          "observedAt": "1795416338"
+        }
+      }
+    },
+    {
+      "name": "Crash buy held",
+      "hash": "0x6f5cb3cc47361de3dd3e37d5f170cd937b0bd3525f22732f23883b165789277a",
+      "blockNumber": "36114845",
+      "event": {
+        "eventName": "DecisionRecorded",
+        "args": {
+          "owner": "0xe456677B8Cc15B3791a49dD6dA0aD458fCB00103",
+          "version": "1",
+          "quoteId": "4",
+          "decision": 3,
+          "requested": "0",
+          "amount": "0",
+          "fee": "0"
+        }
+      }
+    },
+    {
+      "name": "Emergency pause",
+      "hash": "0x0384197e80ad33b31edb23e332c239b442b65cdaf7293ca1fd36fbf1ec785936",
+      "blockNumber": "36114847",
+      "event": {
+        "eventName": "Paused",
+        "args": {
+          "owner": "0xe456677B8Cc15B3791a49dD6dA0aD458fCB00103",
+          "version": "1"
+        }
+      }
+    }
+  ],
+  "finalState": {
+    "active": false,
+    "portfolio": {
+      "whsk": "330000000000000000000",
+      "cash": "66985000",
+      "turnover": "5000000"
+    }
+  },
+  "verified": true
+}

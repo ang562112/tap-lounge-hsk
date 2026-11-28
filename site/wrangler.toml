@@ -1,0 +1,7 @@
+# TAP Lounge × HSK Chain demo site. Static assets only: the page reads HSK Chain directly from the browser and the
+# visitor's own wallet signs every transaction. No Worker code, no secrets, no server-side state.
+name = "tap-lounge-hsk"
+compatibility_date = "2026-10-01"
+
+[assets]
+directory = "./public"

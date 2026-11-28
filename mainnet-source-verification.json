@@ -1,0 +1,17 @@
+{
+  "chainId": 177,
+  "contracts": {
+    "HskStrategyStudio": {
+      "address": "0x1ba0c02256080ff749ec20ce1c4302c41548d4b4",
+      "compiler": "v0.8.30+commit.73712a01",
+      "contractUrl": "https://hsk.blockscout.com/address/0x1ba0c02256080ff749ec20ce1c4302c41548d4b4?tab=contract",
+      "transactionUrl": "https://hsk.blockscout.com/tx/0xafd33bc94500e6829f2739fce4ef4a44843b1d2e8de6efdf00d34d3a4febef57"
+    },
+    "HskWalletExecutor": {
+      "address": "0x39b97c54441e879928b10262ff703c7132cd5a2a",
+      "compiler": "v0.8.30+commit.73712a01",
+      "contractUrl": "https://hsk.blockscout.com/address/0x39b97c54441e879928b10262ff703c7132cd5a2a?tab=contract",
+      "transactionUrl": "https://hsk.blockscout.com/tx/0x157fdabcf19cd208ff891269d8d42d04b249b938fcd94a56f9e06e520ed91de2"
+    }
+  }
+}

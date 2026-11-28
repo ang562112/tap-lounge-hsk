@@ -1,0 +1,345 @@
+// TAP Lounge × HSK Chain — browser demo. No server, no keys: it reads HSK Chain directly and the user's own
+// wallet signs every transaction. Same order rules as the lounge (lounge/lib/hsk-testnet.js), ported to the browser.
+import {
+  createPublicClient, decodeEventLog, defineChain, encodeFunctionData, formatUnits, http, parseAbi, parseUnits, toHex,
+} from 'viem';
+import executorAbi from '../../lounge/lib/hsk-testnet-v2-abi.json';
+import dep from '../../lounge/lib/hsk-testnet-deployment.json';
+import { hskIntent } from '../../lounge/lib/voice/hsk-voice.js';
+import { createHskMarket } from '../../lounge/lib/hsk-market.js';
+
+const TESTNET = defineChain({
+  id: 133, name: 'HashKey Chain Testnet', nativeCurrency: { name: 'HSK', symbol: 'HSK', decimals: 18 },
+  rpcUrls: { default: { http: ['https://testnet.hsk.xyz'] } },
+  blockExplorers: { default: { name: 'HSK Testnet Explorer', url: 'https://testnet-explorer.hskchain.net' } },
+});
+const CHAIN_HEX = '0x85';
+const EXPLORER = TESTNET.blockExplorers.default.url;
+const FAUCET = 'https://faucet.hsk.xyz';
+const ORDER_CAP = 5_000_000n; // micro-USDT
+const TOTAL_CAP = 20_000_000n;
+const CRASH_BPS = 500;
+const GAS_RESERVE = 2_000_000_000_000_000n; // 0.002 HSK left for gas after a wrap
+const SWAP_GAS = '0x7a120'; // 500k: the executor needs at least 300k at entry (MIN_GAS)
+
+const policyAbi = parseAbi([
+  'struct Policy { address agent; address reporter; uint64 version; uint16 targetBps; uint16 crashBps; uint64 orderCap; bool active; }',
+  'struct Portfolio { uint256 whsk; uint64 cash; uint64 turnover; }',
+  'struct Quote { uint64 id; uint64 version; uint64 observedAt; uint64 price; int32 hourChangeBps; }',
+  'function state(address owner) view returns (Policy policy, Portfolio portfolio, Quote quote, uint64 lastDecisionQuote)',
+  'function approve(address agent, address reporter, uint16 targetBps, uint64 orderCap, uint16 crashBps) returns (uint64)',
+]);
+const tokenAbi = parseAbi([
+  'function balanceOf(address) view returns (uint256)', 'function allowance(address, address) view returns (uint256)',
+  'function decimals() view returns (uint8)', 'function approve(address, uint256) returns (bool)', 'function deposit() payable',
+]);
+const DECISIONS = [
+  'Bought', 'Sold', 'Held (in band)', 'Held: the crash rule stopped this buy', 'Held: the price quote was too old',
+  'Blocked: over the 5 USDT per-order cap', 'Blocked: over the 20 USDT total cap',
+  'Held: wallet balance or remaining cap is too small', 'Held: the price guard stopped it',
+];
+
+const client = createPublicClient({ chain: TESTNET, transport: http(undefined, { timeout: 12_000, retryCount: 1 }) });
+const read = (address, abi, functionName, args) => client.readContract({ address, abi, functionName, ...(args ? { args } : {}) });
+const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase();
+const $ = (id) => document.getElementById(id);
+const fmt = (v, d = 4) => (Number.isFinite(v) ? v.toLocaleString('en-US', { maximumFractionDigits: d }) : '—');
+
+// ---------- state ----------
+let owner = null;
+let usdtDec = null;
+let snap = null; // last wallet read
+let busy = false;
+
+function setBusy(on) {
+  busy = on;
+  for (const id of ['connectBtn', 'approveBtn', 'previewBtn', 'sendBtn', 'cmdBtn']) { const el = $(id); if (el) el.disabled = on || (!['connectBtn', 'cmdBtn'].includes(id) && !owner); }
+  if (!on && snap) $('sendBtn').disabled = !snap.ready;
+}
+
+function log(text, kind = '') {
+  const li = document.createElement('li');
+  if (kind) li.className = kind;
+  li.textContent = text;
+  $('steps').append(li);
+  return li;
+}
+function linkTx(li, hash) {
+  const a = document.createElement('a');
+  a.href = `${EXPLORER}/tx/${hash}`;
+  a.target = '_blank';
+  a.rel = 'noopener';
+  a.textContent = ` ${hash.slice(0, 10)}…`;
+  li.append(a);
+}
+
+// ---------- wallet ----------
+async function ensureChain() {
+  const eth = window.ethereum;
+  if (await eth.request({ method: 'eth_chainId' }) === CHAIN_HEX) return;
+  try { await eth.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: CHAIN_HEX }] }); }
+  catch (e) {
+    if (Number(e?.code) !== 4902) throw e;
+    await eth.request({ method: 'wallet_addEthereumChain', params: [{ chainId: CHAIN_HEX, chainName: TESTNET.name, nativeCurrency: TESTNET.nativeCurrency, rpcUrls: TESTNET.rpcUrls.default.http, blockExplorerUrls: [EXPLORER] }] });
+  }
+  if (await eth.request({ method: 'eth_chainId' }) !== CHAIN_HEX) throw new Error('Select HSK Chain Testnet in your wallet.');
+}
+
+async function connect() {
+  if (!window.ethereum?.request) { $('walletLine').textContent = 'Open this page in a browser with an EVM wallet (MetaMask, Rabby…).'; return; }
+  setBusy(true);
+  try {
+    const [address] = await window.ethereum.request({ method: 'eth_requestAccounts' });
+    await ensureChain();
+    owner = address.toLowerCase();
+    window.ethereum.on?.('accountsChanged', ([a]) => { owner = a ? a.toLowerCase() : null; refresh(); });
+    window.ethereum.on?.('chainChanged', () => refresh());
+    await refresh();
+  } catch (e) {
+    $('walletLine').textContent = errorText(e);
+  } finally { setBusy(false); }
+}
+
+async function sameWallet() {
+  const [selected] = await window.ethereum.request({ method: 'eth_accounts' });
+  if (!owner || selected?.toLowerCase() !== owner || await window.ethereum.request({ method: 'eth_chainId' }) !== CHAIN_HEX) {
+    throw new Error('The wallet account or network changed. Connect again.');
+  }
+}
+
+async function send(tx) {
+  await sameWallet();
+  const hash = await window.ethereum.request({ method: 'eth_sendTransaction', params: [{ from: owner, ...tx }] });
+  const receipt = await client.waitForTransactionReceipt({ hash, timeout: 120_000 });
+  return { hash, receipt };
+}
+
+function errorText(e) {
+  if (Number(e?.code) === 4001) return 'You declined it in the wallet. Nothing was sent.';
+  return e?.shortMessage || e?.message || String(e);
+}
+
+// ---------- reads ----------
+async function refresh() {
+  if (!owner) { $('walletLine').textContent = 'Not connected.'; return; }
+  try {
+    usdtDec ??= Number(await read(dep.usdt, tokenAbi, 'decimals'));
+    const [[policy, portfolio], hsk, whsk, usdt, quote] = await Promise.all([
+      read(dep.studio, policyAbi, 'state', [owner]), client.getBalance({ address: owner }),
+      read(dep.whsk, tokenAbi, 'balanceOf', [owner]), read(dep.usdt, tokenAbi, 'balanceOf', [owner]),
+      read(dep.executor, executorAbi, 'previewQuote'),
+    ]);
+    const ready = policy.active && same(policy.agent, dep.executor) && same(policy.reporter, dep.reporter);
+    const price = Number(quote.dexPrice) / 1e6;
+    const wv = Number(formatUnits(whsk, 18)) * price;
+    const uv = Number(formatUnits(usdt, usdtDec));
+    const weight = wv + uv > 0 ? (wv / (wv + uv)) * 100 : null;
+    snap = { policy, ready, turnover: portfolio.turnover, hsk, whsk, usdt, price, weight };
+    $('walletLine').innerHTML = '';
+    const parts = [
+      `${owner.slice(0, 6)}…${owner.slice(-4)}`,
+      `HSK ${fmt(Number(formatUnits(hsk, 18)))}`,
+      `WHSK ${fmt(Number(formatUnits(whsk, 18)), 5)}`,
+      `USDT ${fmt(uv, 3)}`,
+      weight == null ? 'weight —' : `WHSK weight ${fmt(weight, 1)}%`,
+      ready ? `used ${formatUnits(portfolio.turnover, 6)} / 20 USDT` : 'strategy not approved yet',
+    ];
+    $('walletLine').textContent = parts.join(' · ');
+    $('faucet').hidden = hsk > 0n;
+    $('approveBtn').textContent = ready ? 'Approve again' : 'Approve the strategy';
+    $('policyState').textContent = ready ? `Approved · version ${policy.version} · reference target ${policy.targetBps / 100}%` : 'Not approved yet';
+    $('testPrice').textContent = `Testnet pool price ${fmt(price, 2)} USDT per WHSK (arbitrary test liquidity, not the real price)`;
+  } catch (e) {
+    $('walletLine').textContent = `Could not read the testnet: ${errorText(e)}`;
+  } finally { setBusy(busy); }
+}
+
+// ---------- strategy approval ----------
+async function approvePolicy() {
+  const target = Math.round(Number($('target').value));
+  if (!Number.isInteger(target) || target < 5 || target > 95) { log('The reference target must be a whole number from 5 to 95.', 'bad'); return; }
+  setBusy(true);
+  $('steps').innerHTML = '';
+  try {
+    await ensureChain();
+    const li = log('Approve the strategy · sign in your wallet');
+    const { hash, receipt } = await send({ to: dep.studio, value: '0x0', data: encodeFunctionData({ abi: policyAbi, functionName: 'approve', args: [dep.executor, dep.reporter, target * 100, ORDER_CAP, CRASH_BPS] }) });
+    li.textContent = receipt.status === 'success' ? 'Strategy approved on-chain' : 'The approval failed on-chain';
+    li.className = receipt.status === 'success' ? 'ok' : 'bad';
+    linkTx(li, hash);
+  } catch (e) { log(errorText(e), 'bad'); }
+  finally { setBusy(false); await refresh(); }
+}
+
+// ---------- orders ----------
+function orderInput() {
+  const side = document.querySelector('input[name=side]:checked')?.value;
+  const amount = $('amount').value.trim();
+  if (!['buy', 'sell'].includes(side) || !/^\d{1,3}(?:\.\d{1,6})?$/.test(amount)) throw new Error('Pick buy or sell and a USDT amount (up to 6 decimals).');
+  const requested = parseUnits(amount, 6);
+  if (requested < 10_000n) throw new Error('The smallest order is 0.01 USDT.');
+  return { side, sideN: side === 'buy' ? 0 : 1, amount, requested };
+}
+
+async function plan({ sideN, requested }) {
+  usdtDec ??= Number(await read(dep.usdt, tokenAbi, 'decimals'));
+  const q = await read(dep.executor, executorAbi, 'previewQuote');
+  const price = BigInt(q.dexPrice);
+  if (price <= 0n) throw new Error('Could not read the HSKSwap testnet price. Try again in a moment.');
+  // Sell amounts round up so the order's USDT value is never below what was asked (1 USDT stays 1.000000)
+  const amountIn = sideN === 0 ? requested * 10n ** BigInt(usdtDec - 6) : (requested * 10n ** 18n + price - 1n) / price;
+  const [pd] = await read(dep.executor, executorAbi, 'previewDecision', [owner, sideN, amountIn]);
+  return { price, amountIn, decision: Number(pd), tokenIn: sideN === 0 ? dep.usdt : dep.whsk };
+}
+
+async function preview() {
+  $('steps').innerHTML = '';
+  try {
+    const o = orderInput();
+    const p = await plan(o);
+    const ok = p.decision === o.sideN;
+    const what = o.sideN === 0 ? `${o.amount} USDT → WHSK` : `${fmt(Number(formatUnits(p.amountIn, 18)), 6)} WHSK → USDT`;
+    log(`${o.side === 'buy' ? 'Buy' : 'Sell'} ${what} · the contract says: ${ok ? 'it can run' : DECISIONS[p.decision] || 'held'}`, ok ? 'ok' : 'warn');
+    if (!ok && p.decision === 7 && o.sideN === 0) log('Testnet USDT has no faucet. Sell some WHSK first; the USDT you receive can then buy.', 'warn');
+  } catch (e) { log(errorText(e), 'bad'); }
+}
+
+async function placeOrder() {
+  if (!snap?.ready) { log('Approve the strategy first.', 'bad'); return; }
+  setBusy(true);
+  $('steps').innerHTML = '';
+  try {
+    await ensureChain();
+    const o = orderInput();
+    const deadline = BigInt(Math.floor(Date.now() / 1000) + 300);
+    const orderId = toHex(crypto.getRandomValues(new Uint8Array(32)));
+    let p = await plan(o);
+    // Setup steps, each signed by the user: wrap missing HSK for a sell, then one token approval up to the remaining cap
+    for (let step = 0; step < 3; step++) {
+      const have = await read(p.tokenIn, tokenAbi, 'balanceOf', [owner]);
+      const canRun = p.decision === o.sideN || p.decision === 7;
+      if (canRun && have < p.amountIn) {
+        if (o.sideN === 0) throw new Error('Not enough testnet USDT. Sell some WHSK first; testnet USDT has no faucet.');
+        const short = p.amountIn - have;
+        if ((await client.getBalance({ address: owner })) < short + GAS_RESERVE) throw new Error(`Not enough test HSK to wrap ${fmt(Number(formatUnits(short, 18)), 6)} HSK plus gas. Get some from the faucet.`);
+        const li = log(`Wrap ${fmt(Number(formatUnits(short, 18)), 6)} HSK into WHSK · sign in your wallet`);
+        const { hash, receipt } = await send({ to: dep.whsk, value: toHex(short), data: encodeFunctionData({ abi: tokenAbi, functionName: 'deposit' }) });
+        if (receipt.status !== 'success') throw new Error('The wrap failed on-chain.');
+        li.textContent = 'Wrapped HSK into WHSK'; li.className = 'ok'; linkTx(li, hash);
+        p = await plan(o);
+        continue;
+      }
+      const allowed = await read(p.tokenIn, tokenAbi, 'allowance', [owner, dep.executor]);
+      if (p.decision === o.sideN && allowed < p.amountIn) {
+        // One approval for the rest of the 20 USDT total cap. The executor only ever pulls the amount of an order
+        // the owner sends, from the owner's own wallet.
+        const left = TOTAL_CAP - snap.turnover;
+        const room = o.sideN === 0 ? left * 10n ** BigInt(usdtDec - 6) : ((left * 10n ** 18n + p.price - 1n) / p.price) * 105n / 100n;
+        const amount = room > p.amountIn ? room : p.amountIn;
+        const li = log(`Let the executor use your ${o.sideN === 0 ? 'USDT' : 'WHSK'} (up to the 20 USDT cap, once) · sign in your wallet`);
+        const { hash, receipt } = await send({ to: p.tokenIn, value: '0x0', data: encodeFunctionData({ abi: tokenAbi, functionName: 'approve', args: [dep.executor, amount] }) });
+        if (receipt.status !== 'success') throw new Error('The token approval failed on-chain.');
+        li.textContent = 'Token approval done'; li.className = 'ok'; linkTx(li, hash);
+        continue;
+      }
+      break;
+    }
+    const held = p.decision !== o.sideN;
+    const [, floorOut] = await read(dep.executor, executorAbi, 'previewSwap', [o.sideN, p.amountIn]);
+    const args = [snap.policy.version, orderId, o.sideN, p.amountIn, floorOut, deadline];
+    await client.simulateContract({ account: owner, address: dep.executor, abi: executorAbi, functionName: 'swapOrder', args });
+    const li = log(held ? `The contract will hold this order (${DECISIONS[p.decision]}). Sign to record the hold on-chain; no token moves.` : 'Swap on HSKSwap · sign in your wallet');
+    const { hash, receipt } = await send({ to: dep.executor, value: '0x0', gas: SWAP_GAS, data: encodeFunctionData({ abi: executorAbi, functionName: 'swapOrder', args }) });
+    if (receipt.status !== 'success') throw new Error('The order transaction failed on-chain. Your tokens did not move.');
+    li.textContent = resultText(receipt, o.sideN);
+    li.className = held ? 'warn' : 'ok';
+    linkTx(li, hash);
+  } catch (e) { log(errorText(e), 'bad'); }
+  finally { setBusy(false); await refresh(); }
+}
+
+function resultText(receipt, sideN) {
+  let recorded = null;
+  let swapped = null;
+  for (const l of receipt.logs) {
+    if (!same(l.address, dep.executor)) continue;
+    try {
+      const ev = decodeEventLog({ abi: executorAbi, ...l });
+      if (ev.eventName === 'OrderRecorded') recorded = ev.args;
+      if (ev.eventName === 'SwapExecuted') swapped = ev.args;
+    } catch { /* other events */ }
+  }
+  if (swapped) {
+    const inDec = sideN === 0 ? usdtDec : 18;
+    const outDec = sideN === 0 ? 18 : usdtDec;
+    return `${sideN === 0 ? 'Bought' : 'Sold'} on HSKSwap: ${fmt(Number(formatUnits(swapped.amountIn, inDec)), 6)} ${sideN === 0 ? 'USDT' : 'WHSK'} → ${fmt(Number(formatUnits(swapped.amountOut, outDec)), 6)} ${sideN === 0 ? 'WHSK' : 'USDT'}`;
+  }
+  return recorded ? `Recorded on-chain: ${DECISIONS[Number(recorded.decision)] || 'held'}` : 'Confirmed on-chain';
+}
+
+// ---------- tell the agent (typed or spoken) ----------
+function applyCommand(text) {
+  const intent = hskIntent(text);
+  if (intent?.kind !== 'hsk_order') {
+    $('cmdNote').textContent = 'Say a side and a USDT amount, e.g. "buy 0.5 USDT of HSK" or "HSK 0.5 USDT 매수해 줘".';
+    return false;
+  }
+  document.querySelector(`input[name=side][value=${intent.side}]`).checked = true;
+  $('amount').value = String(intent.amount);
+  $('cmdNote').textContent = `Order card: ${intent.side === 'buy' ? 'buy' : 'sell'} ${intent.amount} USDT of WHSK. Check it, then sign.`;
+  return true;
+}
+
+function listen() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { $('cmdNote').textContent = 'This browser has no speech recognition. Type the order instead.'; return; }
+  const r = new SR();
+  r.lang = (navigator.language || 'en-US').toLowerCase().startsWith('ko') ? 'ko-KR' : 'en-US';
+  r.interimResults = false;
+  $('cmdNote').textContent = 'Listening…';
+  r.onresult = (ev) => { const t = ev.results[0][0].transcript; $('cmd').value = t; applyCommand(t); };
+  r.onerror = () => { $('cmdNote').textContent = 'Could not hear that. Type the order instead.'; };
+  r.start();
+}
+
+// ---------- live HSKSwap (mainnet, read-only) ----------
+const market = createHskMarket({ fetchImpl: null, log: { warn() {} } });
+async function loadMarket() {
+  try {
+    const m = await market.view({ maxAgeMs: 25_000 });
+    $('mkPrice').textContent = `${fmt(m.dex.price, 4)} USDT`;
+    const ch = m.twap1h?.changeBps;
+    $('mkChange').textContent = Number.isFinite(ch) ? `${ch > 0 ? '+' : ''}${(ch / 100).toFixed(2)}% vs pool 1-hour average` : '1-hour average unavailable';
+    $('mkChange').className = ch > 0 ? 'up' : ch < 0 ? 'down' : '';
+    const k = m.impact?.find((x) => x.usd === 1000);
+    $('mkSlip').textContent = k ? `${(k.buyBps / 100).toFixed(2)}% buy · ${(k.sellBps / 100).toFixed(2)}% sell` : '—';
+    $('mkPool').textContent = `${fmt(m.dex.whsk, 0)} WHSK + ${fmt(m.dex.usdt, 0)} USDT`;
+    $('mkOracle').textContent = m.oracle ? `${fmt(m.oracle.price, 4)} USD · updated ${Math.round(m.oracle.ageSec / 60)} min ago${m.oracle.stale ? ' (reference only)' : ''}` : 'unavailable';
+  } catch {
+    $('mkPrice').textContent = 'unavailable';
+  }
+}
+
+// ---------- wire up ----------
+$('connectBtn').addEventListener('click', connect);
+$('approveBtn').addEventListener('click', approvePolicy);
+$('previewBtn').addEventListener('click', () => { if (owner) preview(); });
+$('sendBtn').addEventListener('click', placeOrder);
+$('cmdForm').addEventListener('submit', (e) => { e.preventDefault(); applyCommand($('cmd').value); });
+$('micBtn').addEventListener('click', listen);
+$('faucet').href = FAUCET;
+for (const [id, addr] of [['aStudio', dep.studio], ['aExecutor', dep.executor], ['aReporter', dep.reporter]]) {
+  const a = $(id); a.href = `${EXPLORER}/address/${addr}`; a.textContent = addr;
+}
+setBusy(false);
+loadMarket();
+setInterval(() => { if (!document.hidden) loadMarket(); }, 30_000);
+if (window.ethereum?.request) {
+  window.ethereum.request({ method: 'eth_accounts' }).then(async ([a]) => {
+    if (!a) return;
+    owner = a.toLowerCase();
+    setBusy(false);
+    if (await window.ethereum.request({ method: 'eth_chainId' }) === CHAIN_HEX) refresh();
+    else $('walletLine').textContent = 'Connected wallet is on another network. Press Connect to switch to HSK testnet.';
+  }).catch(() => {});
+}

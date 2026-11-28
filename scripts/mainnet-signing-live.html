@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>HSK Live Studio Deploy</title>
+  <link rel="stylesheet" href="/app.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="network">HSK Chain mainnet · 177</p>
+      <h1>Deploy the live studio</h1>
+      <p>Two transactions, in order. HskStrategyStudioV3 runs the side each owner asks for, only within the order
+        cap, the cumulative cap, the crash rule on buys and the owner's real WHSK and USDT balances.
+        HskWalletExecutorV4 and the price reporter it creates price orders from the HSKSwap WHSK/USDT pool, check them
+        against the APRO HSK/USD feed, and swap through SwapRouter02. Both use real mainnet HSK for gas.</p>
+    </header>
+    <section class="wallet" aria-label="Deploying wallet">
+      <label id="walletChoice" hidden>Wallet <select id="walletProvider" aria-label="Wallet"></select></label>
+      <button id="connect" type="button" class="secondary">Connect wallet</button>
+      <output id="account">Connect the deploying wallet.</output>
+    </section>
+    <ol>
+      <li>
+        <div><h2>1 · Strategy studio v3</h2><p>Policies, caps, the crash rule and balance checks. No constructor arguments.</p></div>
+        <button id="studioV3" data-step="HskStrategyStudioV3" type="button" disabled>Sign studio deployment</button>
+        <div id="studioV3Proof" class="proof" hidden></div>
+      </li>
+      <li>
+        <div><h2>2 · Live executor v4</h2><p>Constructor arguments, checked by the page before and after you sign</p></div>
+        <button id="executorV4" data-step="HskWalletExecutorV4" data-after="HskStrategyStudioV3" type="button" disabled>Sign executor deployment</button>
+        <dl id="deployArgs"></dl>
+        <div id="executorV4Proof" class="proof" hidden></div>
+      </li>
+    </ol>
+    <section id="progress" aria-live="polite"></section>
+    <section id="signature" hidden>
+      <button id="sign" type="button">Open wallet signature</button>
+      <button id="discard" class="secondary" type="button">Cancel</button>
+    </section>
+    <div id="recovery" hidden>
+      <p>If the wallet window is open, approve the transaction there. If it closed and you did not send the deployment, you can open it again.</p>
+      <button id="retry" class="secondary" type="button">Open wallet confirmation again</button>
+      <details>
+        <summary>Recover a transaction you already sent</summary>
+        <form id="recover">
+          <label for="hash">Deployment transaction hash from your wallet activity</label>
+          <input id="hash" name="hash" placeholder="0x…" pattern="0x[0-9a-fA-F]{64}" required>
+          <button class="secondary" type="submit">Check transaction</button>
+        </form>
+      </details>
+    </div>
+    <section class="notes">
+      <h2>After the deployment</h2>
+      <ol>
+        <li>Verify the source on Blockscout: <code>node scripts/verify-live.mjs --network mainnet</code>.</li>
+        <li>Ask APRO to whitelist the price reporter address (shown above) on the HSK/USD feed. The feed only lets
+          whitelisted contracts read it. Until then every order is marked OracleUnavailable and the deviation guard is skipped.</li>
+        <li>Each user approves a policy on the new studio with the executor as agent and the reporter as reporter.</li>
+        <li>For a real swap, the user approves the executor for the input token once (USDT to buy, WHSK to sell, up to
+          the cumulative cap), then signs swapOrder for each order. The side is the user's; the policy checks the caps,
+          the crash rule and that the wallet holds the input token. Native HSK must be wrapped to WHSK before a sell.</li>
+      </ol>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,0 +1,25 @@
+{
+  "studio": "0xdbc21e9048e7536b9880a4f33ba1de9cb036334a",
+  "executor": "0x6fab52e5b5e642f449e6fe1d4ff7d97ad9dfe98c",
+  "reporter": "0x668c6B15Ff9790f259f65112FDA216b610cf1BFB",
+  "whsk": "0xCA8aAceEC5Db1e91B9Ed3a344bA026c4a2B3ebF6",
+  "usdt": "0x98B6173A8B7DFc52ce8bc88f1184a918A1CCaa4F",
+  "router": "0xa6914E66690c6794244B5f66a09eAEbf66254237",
+  "pool": "0xc076FB478b77633736738579c7f48D2539604a50",
+  "fee": 3000,
+  "previous": [
+    {
+      "name": "v1",
+      "executor": "0x42de814021101a9b354555c38dfb72ed7eb88471"
+    },
+    {
+      "name": "v2",
+      "executor": "0x5fa3ff114de7e68b080bb8adfc7778a20830cdef"
+    },
+    {
+      "name": "v3 (studio v2, target weight decided the side)",
+      "executor": "0x6cbb73d63367abec3d5f6a921f292fac25376aa7"
+    }
+  ],
+  "note": "11-28 studio v3 + executor v4 (artifacts/hsk-hackathon testnet-live3-deployment.json): the owner picks buy or sell; the contract checks the order cap, the cumulative 20 USDT cap, the crash rule on buys, the price guard and the wallet balance."
+}

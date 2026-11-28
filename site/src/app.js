@@ -283,10 +283,10 @@ function resultText(receipt, sideN) {
 const history = [];
 let chatting = false;
 
-function fillCard({ side, amount }) {
+function fillCard({ side, amount, defaulted = false }) {
   document.querySelector(`input[name=side][value=${side}]`).checked = true;
   $('amount').value = String(amount);
-  $('cmdNote').textContent = `Order card: ${side} ${amount} USDT of WHSK. Check it, then press Sign & send.`;
+  $('cmdNote').textContent = `Order card: ${side} ${amount} USDT of WHSK${defaulted ? ' (no amount given, so 1 USDT)' : ''}. Check it, then press Sign & send.`;
 }
 
 function orderTag(text) {
@@ -323,7 +323,7 @@ async function talk(text) {
   $('cmd').value = '';
   bubble(text, 'user');
   history.push({ role: 'user', content: text });
-  const local = hskIntent(text);
+  const local = hskIntent(text, { unnamed: true });
   if (local?.kind === 'hsk_order') fillCard(local);
   const out = bubble('…', 'agent');
   let reply = '';

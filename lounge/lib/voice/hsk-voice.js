@@ -76,7 +76,17 @@ function wordNumber(word) {
   return (m[2] ? (DIGIT[m[1]] ?? 1) * 10 : 0) + (m[3] ? DIGIT[m[3]] : 0);
 }
 // → { values: 말한 수량들(같은 값은 한 번), rest: 수량 자리를 '#'로 가린 글 }. 받을 수 없는 수(범위 밖·소수 7자리)는 NaN
+// 11-28 받아쓰기가 소수를 한글로 적는다("영점오 테더", "일점오 테더"), "반 테더"도 있다 — 단위 바로 앞일 때만 숫자로 바꾼다
+const KO_DIGIT = { 영: 0, 공: 0, 일: 1, 이: 2, 삼: 3, 사: 4, 오: 5, 육: 6, 칠: 7, 팔: 8, 구: 9 };
+const KO_DECIMAL = new RegExp(`(?<![가-힣])([영공일이삼사오육칠팔구])\\s*점\\s*([영공일이삼사오육칠팔구]{1,6})(?=\\s*${UNIT})`, 'gi');
+const KO_HALF = new RegExp(`(?<![가-힣])반\\s*(?=${UNIT})`, 'gi');
+function koNumbers(t) {
+  return t
+    .replace(KO_DECIMAL, (_, a, b) => `${KO_DIGIT[a]}.${[...b].map((c) => KO_DIGIT[c]).join('')} `)
+    .replace(KO_HALF, '0.5 ');
+}
 function amountsOf(t) {
+  t = koNumbers(t);
   const values = new Set();
   const take = (digits, word) => {
     const ok = digits ? /^\d+(?:\.\d{1,6})?$/.test(digits) : true; // 지갑 카드가 소수 6자리까지만 받는다(lib/hsk-testnet.js prepare)
@@ -93,7 +103,11 @@ function amountsOf(t) {
 // 방향. '사'·'팔'은 다른 낱말 속에 흔해서("사용량"·"회사") 시키는 말꼬리가 붙었을 때만 본다. "매수세"는 시장 얘기다
 const BUY = /매수(?!세)|구매|(?<![가-힣])사(?=\s*(?:줘|주세요|주라|줄래|주실래|줄\s*수|자(?![가-힣])|$))|(?<![가-힣])(?:살래|살게|사고\s*싶)|(?<![a-z])(?:buy|purchase)(?![a-z])/i;
 const SELL = /매도(?!세)|판매|처분|(?<![가-힣])팔아|(?<![가-힣])팔(?=\s*(?:자(?![가-힣])|래|게|고\s*싶))|(?<![a-z])sell(?![a-z])/i;
-const ORDER_WORD = /주문|(?<![a-z])orders?(?![a-z])/i;
+const ORDER_WORD = /주문|카드|(?<![a-z])(?:orders?|card)(?![a-z])/i;
+// 11-28 사용자 "카드 띄우거나 매수하는 기능이 없네": 방향만 말하고 수량을 빼면 1 테더로 카드를 만든다(바꾸려면 다시 말하면 된다)
+export const HSK_DEFAULT_AMOUNT = 1;
+const TRIED_COUNT = new RegExp(`(?<![가-힣])${NUM_WORD}\\s*개`);
+const triedAmount = (t) => /\d/.test(t) || new RegExp(UNIT, 'i').test(t) || TRIED_COUNT.test(t);
 // 하지 말라는 말 · 할지 묻는 말 · 이미 한 일 얘기는 주문이 아니다(연습 계좌 규칙과 같다: "살까?"는 주문이 아니다)
 const NEGATED = /지\s*(?:마|말)|말고|말아|(?<![가-힣])안\s*(?:해|할|함|살|사|팔)|취소|그만|(?<![a-z])(?:don'?t|do not|never|cancel|stop|not)(?![a-z])/i;
 const ASKING = /할까|살까|팔까|될까|볼까|해도\s*(?:돼|되|괜찮)|(?:매수|매도|구매|판매)\s*하면|사면|팔면|어떨까|어때|좋을까|(?<![a-z])(?:should i|shall i|can i|what if)(?![a-z])/i;
@@ -137,7 +151,8 @@ const EXPLAIN = /뭐\s*(?:야|예요|에요|지|냐|니|임)|뭔데|뭔지|뭐\s
 //   | { kind: 'hsk_policy', target: 5~95 정수 | null(추천해 달라) } | { kind: 'hsk_explain' } | { kind: 'hsk_help' }
 // weak: 이름 없이 "온체인 …"·"체인에 …"만 말한 것도 받을지(기본 받음). 런타임은 지갑 패널이 연결돼 있거나 방금 HSK 얘기를 하던 중일 때만 켠다 —
 // 안 그러면 "온체인 전략 추천해 줘"·"온체인 잔고 얼마야" 같은 일반 질문이 테스트넷 안내로 빠진다(2026-11-24 검수)
-export function hskIntent(text, { weak = true } = {}) {
+// unnamed: HSK 지갑이 연결돼 있거나 방금 HSK 얘기를 하던 중이라 이름 없는 "1 테더 매수해 줘"도 테스트넷 주문으로 볼 때(런타임이 켠다)
+export function hskIntent(text, { weak = true, unnamed = false } = {}) {
   if (typeof text !== 'string') return null;
   const old = oldOrder(text);
   if (old) return old;
@@ -150,6 +165,7 @@ export function hskIntent(text, { weak = true } = {}) {
   // 11-28: "HSK 0.5 테더 매수해 줘"처럼 이름 + 사고팔기만 말해도 테스트넷 주문이다. HSK 는 연습·모의 계좌에서 시세를 못 읽어
   // (거래소 봉·호가가 없다) 그쪽으로 가면 주문이 안 되고 캐릭터가 결과도 모른다 — 시키는 말일 때만 받고, 묻는 말은 대화로 둔다
   if (!strong && named && !(weak && WEAK_ANCHOR.test(t))) return namedOrder(t);
+  if (!strong && !named && unnamed && !WEAK_ANCHOR.test(t)) { const u = unnamedOrder(t); if (u) return u; }
   if (!strong && !(weak && WEAK_ANCHOR.test(t))) return null;
   if ((MAINNET.test(t) && !testnet) || ELSEWHERE.test(t)) return null;
   const other = OTHER_COIN.test(t);
@@ -165,8 +181,8 @@ export function hskIntent(text, { weak = true } = {}) {
   if (EXPLAIN.test(t)) return { kind: 'hsk_explain' };
   // 주문: 방향 하나 · 수량 하나 · 시키는 말. 하나라도 걸리면 카드를 만들지 않고 말하는 법을 알려 준다(hsk_help)
   const asking = ASKING.test(t) || (/\?$/.test(t) && !REQUEST.test(t));
-  if (strong && !other && (side === 'buy' || side === 'sell') && values.length === 1 && !Number.isNaN(values[0])
-    && !NEGATED.test(t) && !asking && !PAST.test(t)) return { kind: 'hsk_order', side, amount: values[0] };
+  if (strong && !other && (side === 'buy' || side === 'sell') && values.length <= 1 && !values.some(Number.isNaN)
+    && !NEGATED.test(t) && !asking && !PAST.test(t) && (values.length || !triedAmount(t))) return values.length ? { kind: 'hsk_order', side, amount: values[0] } : { kind: 'hsk_order', side, amount: HSK_DEFAULT_AMOUNT, defaulted: true };
   if (STATUS.test(t)) return { kind: 'hsk_status' };
   if (side || values.length || ORDER_WORD.test(rest)) return { kind: 'hsk_help' };
   // "HSK 테스트넷 전략 보여 줘", "테스트넷 목표 비중 40퍼센트야?": 바꾸라는 말이 아니면 지금 값을 읽어 준다("바꾸지 마"는 그냥 대화다)
@@ -183,6 +199,23 @@ function namedOrder(t) {
   const asking = ASKING.test(t) || (/\?$/.test(t) && !REQUEST.test(t));
   if (asking || NEGATED.test(t) || PAST.test(t)) return null;
   if (values.length === 1 && !Number.isNaN(values[0])) return { kind: 'hsk_order', side: buy ? 'buy' : 'sell', amount: values[0] };
+  if (!values.length && !triedAmount(t)) return { kind: 'hsk_order', side: buy ? 'buy' : 'sell', amount: HSK_DEFAULT_AMOUNT, defaulted: true };
+  return { kind: 'hsk_help' };
+}
+
+// 11-28: HSK 지갑을 연결해 두었거나 방금 HSK 얘기를 하던 중(weak)에는 이름 없이 "1 테더 매수해 줘"·"매수 카드 띄워 줘"도 테스트넷 주문이다.
+// 테더 수량이나 '카드'라는 말이 있을 때만 받는다 — "그거 사 줘"(연습 계좌 추천 따라가기)는 건드리지 않는다
+function unnamedOrder(t) {
+  if (MAINNET.test(t) || ELSEWHERE.test(t) || OTHER_COIN.test(t)) return null;
+  const { values, rest } = amountsOf(t);
+  const buy = BUY.test(rest), sell = SELL.test(rest);
+  if (buy === sell) return null;
+  const card = /카드|(?<![a-z])card(?![a-z])/i.test(rest);
+  if (!values.length && !card) return null;
+  const asking = ASKING.test(t) || (/\?$/.test(t) && !REQUEST.test(t));
+  if (asking || NEGATED.test(t) || PAST.test(t)) return null;
+  if (values.length === 1 && !Number.isNaN(values[0])) return { kind: 'hsk_order', side: buy ? 'buy' : 'sell', amount: values[0] };
+  if (!values.length && !triedAmount(t)) return { kind: 'hsk_order', side: buy ? 'buy' : 'sell', amount: HSK_DEFAULT_AMOUNT, defaulted: true };
   return { kind: 'hsk_help' };
 }
 
@@ -242,7 +275,7 @@ const takaki = {
     policy_ready: [(p) => `[explaining] 테스트넷 목표 비중 ${p.goal}퍼센트로 승인 칸을 채워 놨어. 맞으면 전략 승인을 누르고 지갑에서 서명해 줘.`],
     policy_done: [(p) => `[happy] 테스트넷 전략 승인 완료! 이제 ${p.goal ? `목표 비중 ${p.goal}퍼센트 ` : '그 '}규칙 안에서만 내가 주문을 준비할게.`],
     explain: ['[explaining] 네가 지갑으로 전략 규칙을 체인에 한 번 승인하면, 나는 그 규칙 안에서만 주문을 준비해. 주문이랑 그때 내려진 판단은 전부 해시키 체인 테스트넷에 기록돼서 누구나 확인할 수 있어.'],
-    help: ['[explaining] 테스트넷 주문은 방향이랑 수량을 같이 말해 줘. 예를 들면, 해시키 테스트넷에서 1 테더 매도해 줘.'],
+    help: ['[explaining] 테스트넷 주문은 살지 팔지만 말해 줘. 수량을 안 말하면 1 테더로 카드 만들게, 예를 들면 HSK 1 테더 매도해 줘.'],
     expired: ['[apology] 테스트넷 주문 카드 시간이 지나 버렸어. 아직 원하면 다시 말해 줘.'],
   },
   // 영어는 캐릭터 구분 없이 이 줄을 쓴다(영어 연습 모드 — 다른 캐릭터의 영어 말투는 아직 없다)
@@ -276,7 +309,7 @@ const takaki = {
     policy_ready: [(p) => `[explaining] I put ${p.goal} percent in as the testnet target weight. Hit approve strategy and sign it in your wallet.`],
     policy_done: [(p) => `[happy] The testnet strategy is approved on chain! From now on I only prepare orders inside ${p.goal ? `that ${p.goal} percent` : 'that'} rule.`],
     explain: ['[explaining] You approve the strategy rule once on chain from your wallet, and I only prepare orders inside that rule. Every order and its decision is recorded on HashKey Chain testnet, so anyone can check it.'],
-    help: ['[explaining] For a testnet order, tell me the side and the amount together. For example, buy 1 USDT on HSK testnet.'],
+    help: ['[explaining] For a testnet order, just tell me buy or sell. If you skip the amount I use 1 USDT, like "sell 1 USDT of HSK".'],
     expired: ["[apology] That testnet order card timed out. Say it again and I'll set up a fresh one."],
   },
 };
@@ -313,7 +346,7 @@ const luna = {
     policy_ready: [(p) => `[explaining] 테스트넷 목표 비중을 ${p.goal}퍼센트로 적어 놨어. 전략 승인을 누르고 지갑에서 서명해 주면 돼.`],
     policy_done: [(p) => `[happy] 테스트넷 전략이 체인에 승인됐어! 이제 ${p.goal ? `목표 비중 ${p.goal}퍼센트 ` : '그 '}규칙 안에서만 주문을 도울게.`],
     explain: ['[explaining] 먼저 네가 전략 규칙을 체인에 한 번 승인하고, 나는 그 규칙 안에서만 주문을 준비해. 주문과 그 판단은 하나하나 해시키 체인 테스트넷에 기록돼.'],
-    help: ['[explaining] 테스트넷 주문은 살지 팔지랑 수량을 같이 말해 주면 돼. 예를 들면, 해시키 테스트넷에서 1 테더 매수해 줘.'],
+    help: ['[explaining] 테스트넷 주문은 살지 팔지만 말해 주면 돼. 수량을 빼면 1 테더로 카드 만들어 줄게, 예를 들면 HSK 1 테더 매수해 줘.'],
     expired: ['[apology] 테스트넷 주문 카드 시간이 지났어. 다시 말해 주면 새로 만들게.'],
   },
 };
@@ -350,7 +383,7 @@ const popo = {
     policy_ready: [(p) => `[explaining] 포포가 테스트넷 목표 비중을 ${p.goal}퍼센트로 적어 놨어. 전략 승인을 누르고 지갑에서 서명해 줘.`],
     policy_done: [(p) => `[happy] 테스트넷 전략 승인됐어! 포포는 ${p.goal ? `목표 비중 ${p.goal}퍼센트 ` : '그 '}규칙 안에서만 주문을 준비할게.`],
     explain: ['[explaining] 네가 전략 규칙을 체인에 한 번 승인하면, 포포는 그 규칙 안에서만 주문을 준비해. 주문이랑 판단은 전부 해시키 체인 테스트넷에 기록되니까 나중에도 확인할 수 있어.'],
-    help: ['[explaining] 테스트넷 주문은 방향이랑 수량을 같이 말해 줘야 포포가 준비할 수 있어. 예를 들면, 해시키 테스트넷에서 1 테더 매도해 줘.'],
+    help: ['[explaining] 테스트넷 주문은 살지 팔지만 말해 주면 포포가 준비할게. 수량을 빼면 1 테더로 해, 예를 들면 HSK 1 테더 매도해 줘.'],
     expired: ['[apology] 테스트넷 주문 카드 시간이 지나 버렸어. 다시 말해 주면 포포가 새로 준비할게.'],
   },
 };
@@ -387,7 +420,7 @@ const chloe = {
     policy_ready: [(p) => `[explaining] 테스트넷 목표 비중은 ${p.goal}퍼센트로 채워 놨어, 전략 승인 누르고 지갑에서 서명하는 건 네가 해.`],
     policy_done: [(p) => `[happy] 테스트넷 전략 승인은 체인에 올라갔어. ${p.goal ? `목표 비중 ${p.goal}퍼센트 ` : '그 '}규칙 밖으로는 나도 주문을 못 내니까 안심해.`],
     explain: ['[explaining] 규칙은 네가 체인에 한 번 승인하는 거고, 나는 그 규칙 안에서만 주문을 준비하거든. 주문이랑 판단은 전부 해시키 체인 테스트넷에 기록되니까 내가 멋대로 할 수는 없어.'],
-    help: ['[explaining] 테스트넷 주문은 방향이랑 수량을 같이 말해야지. 해시키 테스트넷에서 1 테더 매도해 줘, 이런 식으로.'],
+    help: ['[explaining] 테스트넷 주문은 살지 팔지는 말해야지. 수량 빼면 1 테더로 할 거고, HSK 1 테더 매도해 줘, 이런 식으로.'],
     expired: ['[apology] 테스트넷 주문 카드는 시간이 지나 버렸어, 하고 싶으면 다시 말해.'],
   },
 };

@@ -70,6 +70,7 @@ These files are taken from the full TAP Lounge app (Node server, voice runtime, 
 |---|---|
 | `lib/hsk-market.js` | Reads HSKSwap mainnet every 30 s. Covers slot0, liquidity, pool balances, the pool's own 1-hour TWAP and APRO HSK/USD. Builds the slippage table for $100 / $1,000 / $10,000. Measures the spread against the Gate, KuCoin and MEXC bid/ask after the pool fee, slippage and an assumed 0.1% exchange fee |
 | `lib/hsk-testnet.js` | Server side of an order. Reads the policy and balances, asks `previewDecision`, and builds the unsigned wrap, approve and swap transactions. Reads receipts back into a result |
+| `lib/hsk-agent.js` | Optional agent wallet for autonomous execution on testnet: a testnet-only key held by the lounge server signs every step of an order (policy, wrap, approvals, the USDT-making sell, the swap) with no clicks. It refuses any chain but 133 and any address outside WHSK/USDT/strategy/executor, runs one order at a time, and has a one-time warm-up so each order on stage is a single swap (about 2 s to send, 5–6 s to confirm). The on-chain caps still apply |
 | `lib/voice/hsk-voice.js` | Speech to intent (order, status, policy, explain), plus the character lines for each step: signing, pending, done, held, blocked, rejected |
 | `public/js/hsk-wallet.js` | Wallet panel: connect, chain switch, setup steps and swap, receipt polling |
 | `skills/hsk-market/SKILL.md` | How the voice agent answers "HSK 시세 어때?" |

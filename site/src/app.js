@@ -39,7 +39,8 @@ const DECISIONS = [
   'Held: wallet balance or remaining cap is too small', 'Held: the price guard stopped it',
 ];
 
-const client = createPublicClient({ chain: TESTNET, transport: http(undefined, { timeout: 12_000, retryCount: 1 }) });
+// Testnet blocks come every 2 s; viem's default 4 s receipt polling doubled every wait
+const client = createPublicClient({ chain: TESTNET, pollingInterval: 500, transport: http(undefined, { timeout: 12_000, retryCount: 1 }) });
 const read = (address, abi, functionName, args) => client.readContract({ address, abi, functionName, ...(args ? { args } : {}) });
 const same = (a, b) => typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase();
 const $ = (id) => document.getElementById(id);

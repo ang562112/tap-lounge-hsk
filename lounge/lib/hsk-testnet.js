@@ -125,6 +125,8 @@ export function createHskTestnet({ client = createPublicClient({ chain, transpor
       // 못 읽었으면 여기서 멈춘다 — 그냥 진행하면 막힐 주문에도 바꾸기·승인 서명을 받게 된다
       reject('체인에서 전략 판단을 읽지 못했어요. 잠시 뒤 다시 눌러 주세요.', 503);
     }
+    // 최소 수령량 미리보기도 같이(스왑까지 가면 쓴다 — 조회를 한 번 덜 기다린다)
+    const swapPreview = client.readContract({ address: executor, abi: executorAbi, functionName: 'previewSwap', args: [sideN, amountIn] }).catch(() => null);
     const [have, allowed] = await Promise.all([tok(tokenIn, 'balanceOf', [from]), tok(tokenIn, 'allowance', [from, executor])]);
     // 넣을 토큰이 모자라 NoRoom(7)이면: 매도는 모자란 만큼만 HSK → WHSK 바꾸기, 매수는 USDT 부터(테스트넷 USDT 는 매도로만 생긴다)
     if ((decision === sideN || decision === 7) && have < amountIn) {
@@ -146,7 +148,8 @@ export function createHskTestnet({ client = createPublicClient({ chain, transpor
       return { step: 'approve', stepText: `${sideN === 0 ? 'USDT' : 'WHSK'} 사용 승인(누적 한도 20 USDT까지 한 번만)`,
         transaction: { from, to: tokenIn, data: encodeFunctionData({ abi: tokenAbi, functionName: 'approve', args: [executor, allowance] }), value: '0x0' } };
     }
-    const [, floorOut] = await client.readContract({ address: executor, abi: executorAbi, functionName: 'previewSwap', args: [sideN, amountIn] });
+    const pre = await swapPreview;
+    const [, floorOut] = pre || await client.readContract({ address: executor, abi: executorAbi, functionName: 'previewSwap', args: [sideN, amountIn] });
     const args = [policy.version, id, sideN, amountIn, floorOut, deadline];
     await simulateSwap(from, args);
     const data = encodeFunctionData({ abi: executorAbi, functionName: 'swapOrder', args });

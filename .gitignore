@@ -7,3 +7,6 @@ site/node_modules/
 *.key
 .dev.vars
 site/.dev.vars
+
+# Takaki art is served by the demo site only (not under the code license)
+site/public/img/takaki/

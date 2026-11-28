@@ -4,98 +4,143 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>TAP Lounge × HSK Chain</title>
-  <meta name="description" content="A voice trading agent for HSK Chain. Say the order, sign it in your wallet, and an on-chain policy keeps it inside your limits. Try it on HSK testnet.">
-  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <meta name="description" content="Talk to Takaki, the TAP Lounge host: she reads HSKSwap on-chain and turns what you say into an order card. You sign it, and an on-chain policy keeps it inside your limits. Try it on HSK testnet.">
+  <link rel="icon" href="img/icon-32.png" sizes="32x32" type="image/png">
+  <link rel="icon" href="img/icon-64.png" sizes="64x64" type="image/png">
+  <link rel="apple-touch-icon" href="img/icon-180.png">
+  <link rel="preload" as="image" href="img/takaki/hello.webp" type="image/webp">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="top">
-    <a class="brand" href="./">TAP Lounge <span>× HSK Chain</span></a>
-    <nav>
-      <a href="#try">Try it</a>
-      <a href="#how">How it decides</a>
-      <a href="#evidence">On-chain</a>
-      <a href="https://github.com/ang562112/tap-lounge-hsk" target="_blank" rel="noopener">GitHub</a>
+<div class="shell">
+  <aside class="side" aria-label="TAP Lounge">
+    <a class="brand" href="#lounge" aria-label="TAP Lounge × HSK Chain">
+      <picture>
+        <source media="(prefers-color-scheme: light)" srcset="img/tap-wordmark.png 1x, img/tap-wordmark-2x.png 2x">
+        <img src="img/tap-wordmark-dark.png" srcset="img/tap-wordmark-dark.png 1x, img/tap-wordmark-dark-2x.png 2x" width="162" height="52" alt="TAP Lounge">
+      </picture>
+    </a>
+    <p class="side-x">× HSK Chain</p>
+    <nav class="nav" aria-label="Sections">
+      <a class="nav-a on" href="#lounge"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Lounge</span></a>
+      <a class="nav-a" href="#order"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></svg><span>Order</span></a>
+      <a class="nav-a" href="#how"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg><span>How it decides</span></a>
+      <a class="nav-a" href="#evidence"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="m3 7 9 5 9-5M12 12v10"/></svg><span>On-chain</span></a>
+      <a class="nav-a" href="https://github.com/ang562112/tap-lounge-hsk" target="_blank" rel="noopener"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 0 0-1.3-3.2 4.2 4.2 0 0 0-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 0 0-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 0 0-.1 3.2A4.6 4.6 0 0 0 4 9.5c0 4.6 2.7 5.7 5.5 6-.6.6-.6 1.2-.5 2V21"/></svg><span>GitHub</span></a>
     </nav>
-  </header>
+    <div class="side-foot">
+      <div class="hack"><b>HSK Chain Horizon Hackathon</b><span>Track 1 · AI Agent Trading</span></div>
+      <p>Testnet tokens have no value. Not financial advice.</p>
+    </div>
+  </aside>
 
-  <main>
-    <section class="hero">
-      <p class="eyebrow">HSK Chain Horizon Hackathon · Track 1, AI Agent Trading</p>
-      <h1>Say the order. Sign it.<br>The contract keeps it inside your limits.</h1>
-      <p class="lede">TAP Lounge is a voice trading lounge. Its characters read HSKSwap on-chain and turn what you say into an order card. You sign the order in your own wallet, and our contracts swap it on HSKSwap only if it fits the policy you approved. On this page the AI never signs and never holds keys.</p>
-      <dl class="ticker" aria-label="HSKSwap mainnet, read-only">
-        <div><dt>HSKSwap WHSK/USDT · mainnet</dt><dd id="mkPrice">…</dd><dd id="mkChange" class="sub"></dd></div>
-        <div><dt>$1,000 slippage</dt><dd id="mkSlip">…</dd></div>
-        <div><dt>Pool</dt><dd id="mkPool">…</dd></div>
-        <div><dt>APRO HSK/USD</dt><dd id="mkOracle">…</dd></div>
+  <div class="main">
+    <header class="topbar">
+      <a class="brand-mini" href="#lounge" aria-label="TAP Lounge">
+        <picture>
+          <source media="(prefers-color-scheme: light)" srcset="img/tap-wordmark.png 1x, img/tap-wordmark-2x.png 2x">
+          <img src="img/tap-wordmark-dark.png" srcset="img/tap-wordmark-dark.png 1x, img/tap-wordmark-dark-2x.png 2x" width="162" height="52" alt="TAP Lounge">
+        </picture>
+      </a>
+      <dl class="stats" aria-label="HSKSwap mainnet, read-only">
+        <div class="stat"><dt>HSKSwap WHSK/USDT · mainnet</dt><dd id="mkPrice" class="v">…</dd><dd id="mkChange" class="s"></dd></div>
+        <div class="stat"><dt>$1,000 slippage</dt><dd id="mkSlip" class="v">…</dd></div>
+        <div class="stat"><dt>Pool</dt><dd id="mkPool" class="v">…</dd></div>
+        <div class="stat"><dt>APRO HSK/USD</dt><dd id="mkOracle" class="v">…</dd></div>
       </dl>
-    </section>
+      <span class="net"><i></i>HSK testnet · 133</span>
+    </header>
 
-    <section id="try" class="try">
-      <h2>Try it on HSK testnet</h2>
-      <p class="muted">Orders run in your browser: it reads HSK Chain directly and your wallet signs every step. No account. Chat messages and your token balances (never your address) go to our chat agent.</p>
+    <div class="page-head">
+      <p class="eyebrow">TAP Lounge × HSK Chain</p>
+      <h1>Say the order. Sign it. The contract keeps it inside your limits.</h1>
+    </div>
 
-      <div class="panel">
-        <ol class="flow">
+    <div id="lounge" class="lounge">
+      <section class="card stage" aria-label="Takaki">
+        <div class="stage-head">
+          <span class="moon" aria-hidden="true">☾</span>
+          <b class="who">Takaki</b>
+          <span class="ai">AI</span>
+          <span id="tkState" class="state"><i></i>online</span>
+        </div>
+        <div id="tkFace" class="face" role="img" aria-label="Takaki, the TAP Lounge host">
+          <img class="layer on" src="img/takaki/hello.webp" width="640" height="640" alt="">
+          <img class="layer" width="640" height="640" alt="">
+        </div>
+        <div id="chatLog" class="chat" aria-live="polite">
+          <p class="msg agent">Hey, I'm Takaki! I've got HSKSwap open. Ask how HSK is doing, or say something like "buy 0.5 USDT of HSK". 한국어도 돼.</p>
+        </div>
+        <form id="cmdForm" class="chat-in">
+          <input id="cmd" type="text" autocomplete="off" maxlength="500" placeholder="Talk to Takaki · HSK 시세 어때? · buy 0.5 USDT of HSK" aria-label="Message to Takaki">
+          <button id="micBtn" type="button" class="icon-btn" aria-label="Speak to Takaki"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+          <button id="cmdBtn" type="submit" class="send" aria-label="Send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+        </form>
+        <p id="cmdNote" class="note">Takaki reads HSKSwap and fills the order card. You still check it and sign.</p>
+      </section>
+
+      <section id="order" class="card order">
+        <div class="card-head">
+          <h2>Try it on HSK testnet</h2>
+          <span class="tag">your wallet signs</span>
+        </div>
+        <p class="sub">Your wallet signs every step. Chat and token balances (never your address) go to Takaki.</p>
+
+        <ol class="setup">
           <li>
-            <h3>Connect</h3>
-            <button id="connectBtn" type="button">Connect wallet</button>
-            <p id="walletLine" class="mono small">Not connected.</p>
-            <p class="small"><a id="faucet" target="_blank" rel="noopener" hidden>Get test HSK from the faucet</a></p>
+            <span class="num">1</span>
+            <div class="body">
+              <div class="row"><b>Connect</b><button id="connectBtn" type="button" class="cta cta-sm">Connect wallet</button></div>
+              <p id="walletLine" class="mono small">Not connected.</p>
+              <a id="faucet" class="small link" target="_blank" rel="noopener" hidden>Get test HSK from the faucet ↗</a>
+            </div>
           </li>
           <li>
-            <h3>Approve the strategy <span class="muted">(once)</span></h3>
-            <p class="small">You sign these limits on-chain: <b>5 USDT</b> per order, <b>20 USDT</b> in total, and buys wait after a <b>5%</b> drop against the pool's 1-hour average.</p>
-            <label class="small">Reference WHSK weight <input id="target" type="number" min="5" max="95" step="1" value="30">%</label>
-            <button id="approveBtn" type="button">Approve the strategy</button>
-            <p id="policyState" class="small muted"></p>
-          </li>
-          <li>
-            <h3>Talk to the agent</h3>
-            <div id="chatLog" class="chat" aria-live="polite">
-              <p class="msg agent">Hi! Ask me how HSK is doing on HSKSwap, or give me an order like "sell 1 USDT of HSK". 한국어도 돼요.</p>
+            <span class="num">2</span>
+            <div class="body">
+              <div class="row"><b>Approve the strategy <span class="muted">once</span></b><button id="approveBtn" type="button" class="btn btn-sm">Approve the strategy</button></div>
+              <p class="small muted">5 USDT per order · 20 USDT in total · buys wait after a 5% drop against the pool's 1-hour average</p>
+              <label class="small muted inline">Reference WHSK weight <input id="target" class="input mini" type="number" min="5" max="95" step="1" value="30">%</label>
+              <p id="policyState" class="small muted"></p>
             </div>
-            <form id="cmdForm" class="cmd">
-              <input id="cmd" type="text" autocomplete="off" maxlength="500" placeholder="HSK 시세 어때? · buy 0.5 USDT of HSK">
-              <button id="cmdBtn" type="submit">Send</button>
-              <button id="micBtn" type="button" aria-label="Speak to the agent">🎙</button>
-            </form>
-            <p id="cmdNote" class="small muted">The agent reads HSKSwap and fills the order card below. You still check the card and sign.</p>
-            <div class="card">
-              <div class="sides" role="radiogroup" aria-label="Side">
-                <label><input type="radio" name="side" value="sell" checked> Sell WHSK</label>
-                <label><input type="radio" name="side" value="buy"> Buy WHSK</label>
-              </div>
-              <label class="small">Amount <input id="amount" type="text" inputmode="decimal" value="1"> USDT</label>
-              <div class="actions">
-                <button id="previewBtn" type="button" class="ghost">Ask the contract</button>
-                <button id="sendBtn" type="button">Sign &amp; send</button>
-              </div>
-            </div>
-            <ul id="steps" class="steps" aria-live="polite"></ul>
-            <p id="testPrice" class="small muted"></p>
           </li>
         </ol>
-        <aside class="tips small">
-          <p><b>First time:</b> get test HSK from the faucet and approve. You can buy or sell right away: testnet USDT has no faucet, so a buy without USDT first sells a little of your HSK for it (a few extra signatures the first time).</p>
-          <p><b>Signatures:</b> the first sell wraps the missing HSK and approves WHSK once. After that, each order is one signature.</p>
-          <p><b>See a block:</b> ask for 6 USDT. The contract records it as over the 5 USDT cap and no token moves.</p>
-        </aside>
-      </div>
-    </section>
 
-    <section id="how" class="how">
-      <h2>How it decides</h2>
-      <div class="pipe" aria-label="Order path">
-        <span>You say it</span><i>→</i><span>Order card</span><i>→</i><span>Your wallet signs</span><i>→</i><span>Executor reads HSKSwap price + 1-hour TWAP</span><i>→</i><span>Strategy contract decides</span><i>→</i><span>HSKSwap swap, output to your wallet</span>
-      </div>
-      <div class="two">
-        <div>
-          <h3>You choose</h3>
-          <p>Buy or sell, and how much. The agent explains the market, proposes and builds the card, but never picks the side behind your back and never signs.</p>
+        <div class="card ticket">
+          <div class="ticket-head"><b>Order card</b><span class="muted small">Takaki fills it, or set it yourself</span></div>
+          <div class="seg" role="radiogroup" aria-label="Side">
+            <label><input type="radio" name="side" value="sell" checked><span>Sell WHSK</span></label>
+            <label><input type="radio" name="side" value="buy"><span>Buy WHSK</span></label>
+          </div>
+          <label class="amt"><span>Amount</span><input id="amount" class="input" type="text" inputmode="decimal" value="1"><span>USDT</span></label>
+          <div class="actions">
+            <button id="previewBtn" type="button" class="btn">Ask the contract</button>
+            <button id="sendBtn" type="button" class="cta">Sign &amp; send</button>
+          </div>
         </div>
-        <div>
+        <ul id="steps" class="steps" aria-live="polite"></ul>
+        <p id="testPrice" class="small muted"></p>
+
+        <details class="tips small">
+          <summary>First time here?</summary>
+          <p><b>Start:</b> get test HSK from the faucet, connect, and approve. Testnet USDT has no faucet, so a buy without USDT first sells a little of your HSK for it.</p>
+          <p><b>Signatures:</b> the first order wraps HSK and approves the token once. After that, each order is one signature.</p>
+          <p><b>See a block:</b> ask for 6 USDT. The contract records it as over the 5 USDT cap, and no token moves.</p>
+        </details>
+      </section>
+    </div>
+
+    <section id="how" class="card how">
+      <div class="card-head"><h2>How it decides</h2></div>
+      <ol class="pipe" aria-label="Order path">
+        <li>You say it</li><li>Order card</li><li>Your wallet signs</li><li>Executor reads HSKSwap price + 1-hour TWAP</li><li>Strategy contract decides</li><li>HSKSwap swap, output to your wallet</li>
+      </ol>
+      <div class="two">
+        <div class="card">
+          <h3>You choose</h3>
+          <p>Buy or sell, and how much. Takaki explains the market and builds the card. She never picks the side behind your back and never signs.</p>
+        </div>
+        <div class="card">
           <h3>The contract refuses</h3>
           <ul>
             <li>an order over 5 USDT, or past the 20 USDT total</li>
@@ -108,30 +153,40 @@
       </div>
     </section>
 
-    <section id="evidence" class="evidence">
-      <h2>On-chain</h2>
-      <table>
-        <thead><tr><th>Network</th><th>Contract</th><th>Address</th></tr></thead>
-        <tbody>
-          <tr><td>Testnet 133</td><td>Strategy v3</td><td class="mono"><a id="aStudio" target="_blank" rel="noopener"></a></td></tr>
-          <tr><td>Testnet 133</td><td>Executor v4</td><td class="mono"><a id="aExecutor" target="_blank" rel="noopener"></a></td></tr>
-          <tr><td>Testnet 133</td><td>Quote reporter</td><td class="mono"><a id="aReporter" target="_blank" rel="noopener"></a></td></tr>
-          <tr><td>Mainnet 177</td><td>Strategy v1 (verified)</td><td class="mono"><a href="https://hsk.blockscout.com/address/0x1ba0c02256080ff749ec20ce1c4302c41548d4b4?tab=contract" target="_blank" rel="noopener">0x1ba0c02256080ff749ec20ce1c4302c41548d4b4</a></td></tr>
-          <tr><td>Mainnet 177</td><td>Executor v1 (verified)</td><td class="mono"><a href="https://hsk.blockscout.com/address/0x39b97c54441e879928b10262ff703c7132cd5a2a?tab=contract" target="_blank" rel="noopener">0x39b97c54441e879928b10262ff703c7132cd5a2a</a></td></tr>
-        </tbody>
-      </table>
+    <section id="evidence" class="card evidence">
+      <div class="card-head"><h2>On-chain</h2></div>
+      <div class="table">
+        <table>
+          <thead><tr><th>Network</th><th>Contract</th><th>Address</th></tr></thead>
+          <tbody>
+            <tr><td>Testnet 133</td><td>Strategy v3</td><td class="mono"><a id="aStudio" target="_blank" rel="noopener"></a></td></tr>
+            <tr><td>Testnet 133</td><td>Executor v4</td><td class="mono"><a id="aExecutor" target="_blank" rel="noopener"></a></td></tr>
+            <tr><td>Testnet 133</td><td>Quote reporter</td><td class="mono"><a id="aReporter" target="_blank" rel="noopener"></a></td></tr>
+            <tr><td>Mainnet 177</td><td>Strategy v1 (verified)</td><td class="mono"><a href="https://hsk.blockscout.com/address/0x1ba0c02256080ff749ec20ce1c4302c41548d4b4?tab=contract" target="_blank" rel="noopener">0x1ba0c02256080ff749ec20ce1c4302c41548d4b4</a></td></tr>
+            <tr><td>Mainnet 177</td><td>Executor v1 (verified)</td><td class="mono"><a href="https://hsk.blockscout.com/address/0x39b97c54441e879928b10262ff703c7132cd5a2a?tab=contract" target="_blank" rel="noopener">0x39b97c54441e879928b10262ff703c7132cd5a2a</a></td></tr>
+          </tbody>
+        </table>
+      </div>
       <p class="small">Real HSKSwap swaps through executor v4:
         <a href="https://testnet-explorer.hskchain.net/tx/0x317e5b8ef76791fbc97922b28e14403f3862131da2388b9d93ffa2c0a1315249" target="_blank" rel="noopener">sell 0.01 WHSK → 0.5407 USDT</a> ·
         <a href="https://testnet-explorer.hskchain.net/tx/0x5d980eee8a1b861bd2d2cffb3db638abe26dd8c498d1d7f9f7550fc2e567ce2d" target="_blank" rel="noopener">buy 0.5 USDT → 0.0092 WHSK</a>
       </p>
       <p class="small muted">Official HSK products used: HSKSwap (pool reads and SwapRouter02), the official WHSK and USDT tokens, and the APRO HSK/USD price feed.</p>
     </section>
-  </main>
 
-  <footer class="foot small muted">
-    <span>Code: <a href="https://github.com/ang562112/tap-lounge-hsk" target="_blank" rel="noopener">github.com/ang562112/tap-lounge-hsk</a> · MIT</span>
-    <span>Testnet tokens have no value. Not financial advice.</span>
-  </footer>
-  <script type="module" src="app.js"></script>
+    <footer class="foot small muted">
+      <span>Code: <a href="https://github.com/ang562112/tap-lounge-hsk" target="_blank" rel="noopener">github.com/ang562112/tap-lounge-hsk</a> · MIT (Takaki's art is not part of the code license)</span>
+      <span>Testnet tokens have no value. Not financial advice.</span>
+    </footer>
+  </div>
+</div>
+
+<nav class="bottom-nav" aria-label="Sections">
+  <a href="#lounge" class="on"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Lounge</span></a>
+  <a href="#order"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/></svg><span>Order</span></a>
+  <a href="#how"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6z"/><path d="m9 12 2 2 4-4"/></svg><span>Rules</span></a>
+  <a href="#evidence"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 7v10l9 5 9-5V7z"/><path d="m3 7 9 5 9-5M12 12v10"/></svg><span>On-chain</span></a>
+</nav>
+<script type="module" src="app.js"></script>
 </body>
 </html>

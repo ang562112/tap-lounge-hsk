@@ -1,5 +1,5 @@
 // TAP Lounge × HSK Chain demo site: static pages from ./public, plus one API.
-//   POST /api/chat → "Talk to the agent": streams the agent's reply as plain text (src/chat.js)
+//   POST /api/chat → "Talk to Takaki": streams the agent's reply as plain text (src/chat.js)
 // Everything else (market reads, orders) runs in the visitor's browser against HSK Chain directly.
 import { CEX_VENUES, venueArb } from '../../lounge/lib/hsk-market.js';
 import { AI_URL, CHAT_MODEL, LIMITS, buildSystem, countMessage, readMessages, replyStream } from './chat.js';
@@ -46,7 +46,7 @@ async function chat(request, env, ctx) {
   const origin = request.headers.get('origin');
   // Browsers always send Origin on a POST fetch; a request without it is not the page
   if (origin !== url.origin) return json({ error: 'Not allowed' }, 403);
-  if (!env.DGRID_API_KEY || !env.DB) return json({ error: 'The agent is not set up yet. Please check back soon.' }, 503);
+  if (!env.DGRID_API_KEY || !env.DB) return json({ error: 'Takaki isn\'t set up yet. Please check back soon.' }, 503);
   const len = Number(request.headers.get('content-length') || 0);
   if (len > LIMITS.bodyBytes) return json({ error: 'That message is too long.' }, 413);
   let body;
@@ -64,12 +64,12 @@ async function chat(request, env, ctx) {
   try {
     quota = await countMessage(env.DB, request.headers.get('cf-connecting-ip') || '', { salt: env.IP_SALT || '' });
   } catch {
-    return json({ error: 'The agent is busy right now. Try again in a moment.' }, 503);
+    return json({ error: 'Takaki is busy right now. Try again in a moment.' }, 503);
   }
   if (!quota.ok) {
     return json({ error: quota.reason === 'visitor'
       ? `You've reached today's ${LIMITS.perVisitor} messages. Come back tomorrow (UTC); the order card and wallet steps still work without chat.`
-      : 'The agent has talked to a lot of people today and is resting. Come back tomorrow (UTC).' }, 429);
+      : 'Takaki has talked to a lot of people today and is resting. Come back tomorrow (UTC).' }, 429);
   }
 
   const venues = await cached(ctx, url.origin, 'cex-quotes', MARKET_SECONDS, readVenues).catch(() => null);
@@ -82,7 +82,7 @@ async function chat(request, env, ctx) {
       headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'x-messages-left': String(quota.visitorLeft), ...SECURITY },
     });
   } catch {
-    return json({ error: "The agent couldn't answer just now. Try again in a moment." }, 502);
+    return json({ error: "Takaki couldn't answer just now. Try again in a moment." }, 502);
   }
 }
 

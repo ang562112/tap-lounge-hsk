@@ -6,7 +6,7 @@ TAP Lounge is a voice-first trading lounge. Its characters read the HSKSwap mark
 
 By default the AI never signs and never holds keys: the user signs every order. The lounge also has an optional agent mode for testnet (see `lounge/lib/hsk-agent.js`), where a testnet-only key held by the lounge server signs inside the same on-chain limits.
 
-- **Live demo (testnet, runs in the browser, with a chat agent):** https://tap-lounge-hsk.pokkilab.workers.dev
+- **Live demo (testnet, runs in the browser, hosted by Takaki, the lounge's chat character):** https://tap-lounge-hsk.pokkilab.workers.dev
 - **Submission write-up:** [docs/hackathon.md](docs/hackathon.md)
 
 ## How an order runs
@@ -60,7 +60,7 @@ Earlier versions are kept for the record:
 | `test/` | Contract tests on a local Anvil node with mock tokens, pool, router and oracle, plus fork tests against HSK mainnet and testnet |
 | `scripts/` | In-memory solc build, testnet deploy scripts, a local signing page for the owner's mainnet deploy (`npm run sign:mainnet-live`), and explorer source verification |
 | `lounge/` | Agent-side code from the TAP Lounge app (see below) |
-| `site/` | The browser demo on Cloudflare Workers. Static page plus one Worker route, `POST /api/chat`: the TAP agent (Claude Haiku via DGrid) answers from the HSKSwap snapshot the visitor's browser read from HSK mainnet (validated as numbers; HSK RPCs refuse Worker requests) plus exchange quotes the Worker fetches, and can propose an order card. Chat text and token balances (never the address) reach the Worker and the LLM gateway. Daily caps per visitor in D1; IPs are never stored, only a salted daily hash |
+| `site/` | The browser demo on Cloudflare Workers. Static page plus one Worker route, `POST /api/chat`: Takaki, the lounge's host character (Claude Haiku via DGrid), answers from the HSKSwap snapshot the visitor's browser read from HSK mainnet (validated as numbers; HSK RPCs refuse Worker requests) plus exchange quotes the Worker fetches, and can propose an order card. Chat text and token balances (never the address) reach the Worker and the LLM gateway. Daily caps per visitor in D1; IPs are never stored, only a salted daily hash. Takaki's art (`site/public/img/takaki/`) is served by the demo only and is not in this repository or under its license |
 
 ### `lounge/`
 

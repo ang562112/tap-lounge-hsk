@@ -7,6 +7,7 @@ import executorAbi from '../../lounge/lib/hsk-testnet-v2-abi.json';
 import dep from '../../lounge/lib/hsk-testnet-deployment.json';
 import { hskIntent } from '../../lounge/lib/voice/hsk-voice.js';
 import { createHskMarket } from '../../lounge/lib/hsk-market.js';
+import { FACES, readFace } from './face.js';
 
 const TESTNET = defineChain({
   id: 133, name: 'HashKey Chain Testnet', nativeCurrency: { name: 'HSK', symbol: 'HSK', decimals: 18 },
@@ -101,6 +102,7 @@ async function connect() {
     window.ethereum.on?.('accountsChanged', ([a]) => { owner = a ? a.toLowerCase() : null; refresh(); });
     window.ethereum.on?.('chainChanged', () => refresh());
     await refresh();
+    setFace('happy');
   } catch (e) {
     $('walletLine').textContent = errorText(e);
   } finally { setBusy(false); }
@@ -198,7 +200,8 @@ async function approvePolicy() {
     li.textContent = receipt.status === 'success' ? 'Strategy approved on-chain' : 'The approval failed on-chain';
     li.className = receipt.status === 'success' ? 'ok' : 'bad';
     linkTx(li, hash);
-  } catch (e) { log(errorText(e), 'bad'); }
+    if (receipt.status === 'success') takakiSays(ko() ? '승인 끝! 이제 주문 넣어 봐.' : "Approved! You're set, give me an order.", 'encourage');
+  } catch (e) { log(errorText(e), 'bad'); reactError(e); }
   finally { setBusy(false); await refresh(); }
 }
 
@@ -232,13 +235,15 @@ async function preview() {
     const what = o.sideN === 0 ? `${o.amount} USDT → WHSK` : `${fmt(Number(formatUnits(p.amountIn, 18)), 6)} WHSK → USDT`;
     log(`${o.side === 'buy' ? 'Buy' : 'Sell'} ${what} · the contract says: ${ok ? 'it can run' : DECISIONS[p.decision] || 'held'}`, ok ? 'ok' : 'warn');
     if (!ok && p.decision === 7 && o.sideN === 0) log('Testnet USDT has no faucet. Sell some WHSK first; the USDT you receive can then buy.', 'warn');
-  } catch (e) { log(errorText(e), 'bad'); }
+    setFace(ok ? 'agree' : 'explaining');
+  } catch (e) { log(errorText(e), 'bad'); setFace('confused'); }
 }
 
 async function placeOrder() {
   if (!snap?.ready) { log('Approve the strategy first.', 'bad'); return; }
   setBusy(true);
   $('steps').innerHTML = '';
+  setFace('explaining', { rest: 0 });
   try {
     await ensureChain();
     flowOwner = owner;
@@ -287,7 +292,8 @@ async function placeOrder() {
     li.textContent = resultText(receipt, o.sideN);
     li.className = /^(Bought|Sold) on HSKSwap/.test(li.textContent) ? 'ok' : 'warn'; // what the chain did, not what we expected
     linkTx(li, hash);
-  } catch (e) { log(errorText(e), 'bad'); }
+    reactResult(li.textContent);
+  } catch (e) { log(errorText(e), 'bad'); reactError(e); }
   finally { flowOwner = null; setBusy(false); await refresh(); }
 }
 
@@ -360,6 +366,79 @@ function resultText(receipt, sideN) {
   return recorded ? `Recorded on-chain: ${DECISIONS[Number(recorded.decision)] || 'held'}` : 'Confirmed on-chain';
 }
 
+// ---------- Takaki: the same art and face names as the lounge ----------
+// Two stacked layers cross-fade between expressions. Every face is decoded before it is shown, so a swap never flashes.
+const ART = 'img/takaki/';
+const art = new Map(); // face → Promise<boolean> (loaded and decoded)
+function loadFace(f) {
+  if (!art.has(f)) {
+    art.set(f, new Promise((resolve) => {
+      const im = new Image();
+      im.onload = () => Promise.resolve(im.decode?.()).catch(() => {}).then(() => resolve(true));
+      im.onerror = () => resolve(false);
+      im.src = `${ART}${f}.webp`;
+    }));
+  }
+  return art.get(f);
+}
+let faceNow = 'hello';
+let faceTurn = 0;
+let restTimer = null;
+/** Shows an expression. rest: back to idle after that many ms (0 = stay). */
+async function setFace(face, { rest = 8000 } = {}) {
+  const f = FACES.includes(face) ? face : 'idle';
+  clearTimeout(restTimer);
+  if (rest) restTimer = setTimeout(() => setFace('idle', { rest: 0 }), rest);
+  if (f === faceNow) return;
+  const turn = ++faceTurn;
+  if (!(await loadFace(f)) || turn !== faceTurn) return;
+  faceNow = f;
+  const [a, b] = $('tkFace').querySelectorAll('.layer');
+  const front = a.classList.contains('on') ? a : b;
+  const back = front === a ? b : a;
+  back.src = `${ART}${f}.webp`;
+  back.classList.add('on');
+  front.classList.remove('on');
+}
+// A blink every few seconds while she is idle (an instant swap, not a fade)
+function blinkLater() {
+  setTimeout(async () => {
+    const front = $('tkFace').querySelector('.layer.on');
+    if (faceNow === 'idle' && !document.hidden && front && await loadFace('blink') && faceNow === 'idle') {
+      front.src = `${ART}blink.webp`;
+      setTimeout(() => { if (faceNow === 'idle') front.src = `${ART}idle.webp`; }, 140);
+    }
+    blinkLater();
+  }, 3200 + Math.random() * 3000);
+}
+const STATE_TEXT = { online: 'online', listening: 'listening', thinking: 'thinking', talking: 'talking' };
+function setState(s) {
+  const el = $('tkState');
+  el.dataset.s = s;
+  el.lastChild.textContent = STATE_TEXT[s] || s;
+  $('tkFace').classList.toggle('talk', s === 'talking');
+}
+let lastUserText = '';
+const ko = () => /[가-힣]/.test(lastUserText) || (!lastUserText && (navigator.language || '').toLowerCase().startsWith('ko'));
+/** A line from Takaki that the page writes itself (an order result), kept in the history so she knows it later. */
+function takakiSays(text, face) {
+  bubble(text, 'agent');
+  history.push({ role: 'assistant', content: `[${face}] ${text}` });
+  setFace(face);
+}
+function reactResult(text) {
+  if (/^(Bought|Sold) on HSKSwap/.test(text)) {
+    takakiSays(ko() ? `체결됐어! ${text.replace(/^(Bought|Sold) on HSKSwap: /, '')}` : `Done, it went through. ${text.replace(/^(Bought|Sold) on HSKSwap: /, '')}.`, 'happy');
+    return;
+  }
+  const why = text.replace(/^Recorded on-chain: /, '');
+  takakiSays(ko() ? `컨트랙트가 멈췄어: ${why}. 토큰은 안 움직였어.` : `The contract held it: ${why}. No tokens moved.`, 'explaining');
+}
+function reactError(e) {
+  if (Number(e?.code) === 4001) { takakiSays(ko() ? '알겠어, 취소했어. 아무것도 안 보냈어.' : 'Okay, cancelled. Nothing was sent.', 'understood'); return; }
+  setFace('apology');
+}
+
 // ---------- talk to the agent (typed or spoken) ----------
 // The order parser runs here first (the same one the lounge characters use), so a plain order fills the card at once.
 // Everything also goes to the agent (/api/chat), which can propose a card with an [ORDER side amount] tag.
@@ -418,8 +497,14 @@ async function talk(text) {
   chatting = true;
   $('cmdBtn').disabled = true;
   $('cmd').value = '';
+  lastUserText = text;
   bubble(text, 'user');
-  history.push({ role: 'user', content: text });
+  const mine = { role: 'user', content: text };
+  history.push(mine);
+  setState('listening');
+  setFace('listening', { rest: 0 });
+  const ponder = setTimeout(() => { setState('thinking'); setFace('thinking', { rest: 0 }); }, 450);
+  let face = null;
   const asking = /\?\s*$/.test(text) || /^(?:is|are|should|shall|can|could|would|will|do|does|did|what|how|why|when|where|which)\b/i.test(text);
   const parsed = asking ? null : hskIntent(text, { unnamed: true });
   const local = parsed?.kind === 'hsk_order' ? sized(parsed) : null;
@@ -430,7 +515,7 @@ async function talk(text) {
     const r = await fetch('/api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: history.slice(-12), wallet: walletSnapshot(), market: marketForAgent(), card: local ? { side: local.side, amount: local.amount, portion: local.portion || null, defaulted: !!local.defaulted } : null }) });
     if (!r.ok || !r.body) {
       const j = await r.json().catch(() => ({}));
-      throw new Error(j.error || "The agent couldn't answer just now.");
+      throw new Error(j.error || "Takaki couldn't answer just now.");
     }
     const reader = r.body.getReader();
     const dec = new TextDecoder();
@@ -438,20 +523,28 @@ async function talk(text) {
       const { value, done } = await reader.read();
       if (done) break;
       reply += dec.decode(value, { stream: true });
-      out.textContent = stripTag(reply) || '…';
+      const said = readFace(stripTag(reply));
+      if (said.text) { clearTimeout(ponder); setState('talking'); }
+      if (said.face && said.face !== face) { face = said.face; setFace(face, { rest: 0 }); }
+      out.textContent = said.text || '…';
       $('chatLog').scrollTop = $('chatLog').scrollHeight;
     }
     const left = r.headers.get('x-messages-left');
     if (left != null && Number(left) <= 5) $('cmdNote').textContent = `${left} messages left today.`;
     const tag = orderTag(reply);
     if (tag && !local && !asking) fillCard(tag); // a question never fills the card, even if the agent adds a tag
-    out.textContent = stripTag(reply) || '…';
+    out.textContent = readFace(stripTag(reply)).text || '…';
     history.push({ role: 'assistant', content: stripTag(reply) });
+    setFace(face || ((tag || local) && !asking ? 'question' : 'happy'));
   } catch (e) {
     out.textContent = e.message;
     out.classList.add('err');
-    history.pop(); // keep the history alternating; the visitor can just ask again
+    const at = history.lastIndexOf(mine); // keep the history alternating; the visitor can just ask again
+    if (at >= 0) history.splice(at, 1);
+    setFace('apology');
   } finally {
+    clearTimeout(ponder);
+    setState('online');
     chatting = false;
     $('cmdBtn').disabled = busy;
   }
@@ -466,7 +559,10 @@ function listen() {
   $('cmdNote').textContent = 'Listening…';
   r.onresult = (ev) => { talk(ev.results[0][0].transcript); };
   r.onerror = () => { $('cmdNote').textContent = 'Could not hear that. Type instead.'; };
+  r.onend = () => { if (!chatting) { setState('online'); setFace('idle', { rest: 0 }); } };
   r.start();
+  setState('listening');
+  setFace('listening', { rest: 0 });
 }
 
 // ---------- live HSKSwap (mainnet, read-only) ----------
@@ -491,8 +587,12 @@ async function loadMarket() {
     $('mkChange').className = ch > 0 ? 'up' : ch < 0 ? 'down' : '';
     const k = m.impact?.find((x) => x.usd === 1000);
     $('mkSlip').textContent = k ? `${(k.buyBps / 100).toFixed(2)}% buy · ${(k.sellBps / 100).toFixed(2)}% sell` : '—';
-    $('mkPool').textContent = `${fmt(m.dex.whsk, 0)} WHSK + ${fmt(m.dex.usdt, 0)} USDT`;
-    $('mkOracle').textContent = m.oracle ? `${fmt(m.oracle.price, 4)} USD · updated ${Math.round(m.oracle.ageSec / 60)} min ago${m.oracle.stale ? ' (reference only)' : ''}` : 'unavailable';
+    const short = (v) => (Number.isFinite(v) ? v.toLocaleString('en-US', { notation: 'compact', maximumFractionDigits: 1 }) : '—');
+    $('mkPool').textContent = `${short(m.dex.whsk)} WHSK + ${short(m.dex.usdt)} USDT`;
+    $('mkPool').title = `${fmt(m.dex.whsk, 0)} WHSK + ${fmt(m.dex.usdt, 0)} USDT`;
+    const mins = m.oracle ? Math.round(m.oracle.ageSec / 60) : 0;
+    $('mkOracle').textContent = m.oracle ? `${fmt(m.oracle.price, 4)} USD · ${mins < 90 ? `${mins} min` : `${Math.round(mins / 60)} h`} ago` : 'unavailable';
+    $('mkOracle').title = m.oracle?.stale ? 'The APRO feed updates on 0.5% moves, so it can be hours old. Shown as a reference only.' : '';
   } catch {
     $('mkPrice').textContent = 'unavailable';
   }
@@ -512,6 +612,32 @@ for (const [id, addr] of [['aStudio', dep.studio], ['aExecutor', dep.executor], 
 setBusy(false);
 loadMarket();
 setInterval(() => { if (!document.hidden) loadMarket(); }, 30_000);
+
+// Takaki: greet, then idle with blinks; load the other faces once the page is up
+{
+  const first = $('tkFace').querySelector('.layer.on');
+  const noArt = () => $('tkFace').classList.add('noart'); // the art is not in the code repository, only on the demo site
+  if (first.complete && !first.naturalWidth) noArt(); else first.addEventListener('error', noArt, { once: true });
+  setTimeout(() => setFace('idle', { rest: 0 }), 3500);
+  setTimeout(() => FACES.forEach(loadFace), 1200);
+  blinkLater();
+}
+
+// Section links: highlight the section in view (the order card sits beside Takaki on wide screens)
+{
+  const links = [...document.querySelectorAll('.nav-a[href^="#"], .bottom-nav a')];
+  const mark = (id) => links.forEach((a) => a.classList.toggle('on', a.getAttribute('href') === `#${id}`));
+  links.forEach((a) => a.addEventListener('click', () => mark(a.getAttribute('href').slice(1))));
+  const wide = matchMedia('(min-width: 901px)').matches;
+  const ids = wide ? ['lounge', 'how', 'evidence'] : ['lounge', 'order', 'how', 'evidence'];
+  const seen = new Set();
+  const io = new IntersectionObserver((entries) => {
+    for (const e of entries) e.isIntersecting ? seen.add(e.target.id) : seen.delete(e.target.id);
+    const id = [...ids].reverse().find((x) => seen.has(x));
+    if (id) mark(id);
+  }, { rootMargin: '-35% 0px -55% 0px' });
+  ids.forEach((id) => io.observe($(id)));
+}
 if (window.ethereum?.request) {
   window.ethereum.request({ method: 'eth_accounts' }).then(async ([a]) => {
     if (!a) return;

@@ -102,7 +102,10 @@ export function mountHskWallet(el, { onEvent = () => {}, onState = () => {} } = 
   let expiry;
   const walletKey = (address) => `td.hsk133.receipt.${address}`;
   const explain = (message) => { status.textContent = message; };
-  const errorText = (error) => Number(error?.code) === 4001 ? '지갑에서 승인을 취소했어요.' : (error?.message || '지갑 거래를 확인하지 못했어요.');
+  // 4100: 지갑이 이 계정·네트워크를 이 사이트에 허락하지 않았다(잠김·연결 만료·네트워크 권한) — 영어 원문 대신 할 일을 말한다
+  const errorText = (error) => Number(error?.code) === 4001 ? '지갑에서 승인을 취소했어요.'
+    : Number(error?.code) === 4100 ? '지갑이 이 사이트 연결을 허락하지 않았어요. 지갑 잠금을 풀고 [지갑 연결]을 다시 눌러 주세요.'
+      : (error?.message || '지갑 거래를 확인하지 못했어요.');
 
   function showReceipt(item, text, canRetry = false) {
     visibleReceipt = item && hashPattern.test(item.hash) ? item : null;
@@ -233,8 +236,31 @@ export function mountHskWallet(el, { onEvent = () => {}, onState = () => {} } = 
   }
 
   // 서명 직전: 처음 누른 그 지갑·HSK 테스트넷 그대로인지
+  // 11-28 "The requested account and/or method has not been authorized by the user"(4100): 서명 직전에 연결을 다시 받는다.
+  // 이미 연결된 사이트면 창 없이 바로 돌아오고, 잠겨 있으면 지갑이 잠금 해제·연결 창을 띄운다
+  async function authorize(address) {
+    const accounts = await provider.request({ method: 'eth_requestAccounts' });
+    const picked = (accounts || []).find((a) => a?.toLowerCase() === address);
+    if (!picked) throw new Error('지갑에서 선택된 계정이 바뀌었어요. 처음 연결한 계정으로 바꾼 뒤 다시 주문해 주세요.');
+    return picked; // 지갑이 준 그대로의 주소(대소문자 포함)로 보낸다
+  }
+  async function sendTx(tx) {
+    const from = await authorize(tx.from.toLowerCase());
+    try {
+      return await provider.request({ method: 'eth_sendTransaction', params: [{ ...tx, from }] });
+    } catch (e) {
+      if (Number(e?.code) !== 4100) throw e;
+      // 계정은 허락됐는데 네트워크 권한이 없을 때가 있다 — HSK 테스트넷으로 다시 맞추고 한 번만 다시
+      await ensureChain();
+      await authorize(tx.from.toLowerCase());
+      return provider.request({ method: 'eth_sendTransaction', params: [{ ...tx, from }] });
+    }
+  }
+
   async function sameWallet(address) {
-    const [selected] = await provider.request({ method: 'eth_accounts' });
+    let [selected] = await provider.request({ method: 'eth_accounts' });
+    // 잠겨 있거나 연결이 풀리면 빈 목록이 온다 — 연결을 다시 받아 본다(이미 연결돼 있으면 창이 안 뜬다)
+    if (!selected) [selected] = await provider.request({ method: 'eth_requestAccounts' });
     if (owner !== address || selected?.toLowerCase() !== address || await provider.request({ method: 'eth_chainId' }) !== chainId) {
       throw new Error('활성 지갑 또는 네트워크가 바뀌었어요.');
     }
@@ -265,7 +291,7 @@ export function mountHskWallet(el, { onEvent = () => {}, onState = () => {} } = 
         if (!tx || tx.from !== address || !(isWrap || isApprove || isFund)) throw new Error('준비 거래 대상을 확인할 수 없어요.');
         await sameWallet(address); // 준비 거래도 다른 네트워크·계정으로 나가면 안 된다(바꾸기는 HSK 가 실려 있다)
         showReceipt({ hash: '' }, `${prep.stepText} · 지갑에서 서명해 주세요`);
-        const setupHash = await provider.request({ method: 'eth_sendTransaction', params: [tx] });
+        const setupHash = await sendTx(tx);
         if (!hashPattern.test(setupHash)) throw new Error('지갑이 거래 해시를 반환하지 않았어요.');
         let ok = false;
         for (let k = 0; k < 40 && !ok; k++) {
@@ -290,7 +316,7 @@ export function mountHskWallet(el, { onEvent = () => {}, onState = () => {} } = 
       if (transaction.to !== expected || transaction.from !== address || transaction.value !== '0x0') throw new Error('거래 대상을 확인할 수 없어요.');
       showReceipt({ hash: '' }, prep.held ? `이번 주문은 '${prep.held.text}'로 체인에 기록돼요(토큰은 그대로) · 지갑에서 서명을 기다리는 중` : '지갑에서 서명을 기다리는 중');
       tell({ kind: 'signing' });
-      const txHash = await provider.request({ method: 'eth_sendTransaction', params: [transaction] });
+      const txHash = await sendTx(transaction);
       if (!hashPattern.test(txHash)) throw new Error('지갑이 거래 해시를 반환하지 않았어요.');
       item = { address, action, hash: txHash, ...(currentOrder ? { id: currentOrder.id } : {}) };
       if (currentOrder) {

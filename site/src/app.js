@@ -101,21 +101,41 @@ async function connect() {
 }
 
 async function sameWallet() {
-  const [selected] = await window.ethereum.request({ method: 'eth_accounts' });
+  let [selected] = await window.ethereum.request({ method: 'eth_accounts' });
+  // A locked wallet or an expired connection returns no accounts: ask again (no pop-up if still connected)
+  if (!selected) [selected] = await window.ethereum.request({ method: 'eth_requestAccounts' });
   if (!owner || selected?.toLowerCase() !== owner || await window.ethereum.request({ method: 'eth_chainId' }) !== CHAIN_HEX) {
     throw new Error('The wallet account or network changed. Connect again.');
   }
 }
 
+// Some wallets answer 4100 ("not authorized") when the site's connection expired, the wallet is locked or the network
+// was never granted. Ask for the connection again right before signing (no pop-up if it is still valid), retry once.
+async function authorize() {
+  const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
+  const picked = (accounts || []).find((a) => a?.toLowerCase() === owner);
+  if (!picked) throw new Error('The selected wallet account changed. Switch back to the connected account and try again.');
+  return picked;
+}
 async function send(tx) {
   await sameWallet();
-  const hash = await window.ethereum.request({ method: 'eth_sendTransaction', params: [{ from: owner, ...tx }] });
+  let from = await authorize();
+  let hash;
+  try {
+    hash = await window.ethereum.request({ method: 'eth_sendTransaction', params: [{ ...tx, from }] });
+  } catch (e) {
+    if (Number(e?.code) !== 4100) throw e;
+    await ensureChain();
+    from = await authorize();
+    hash = await window.ethereum.request({ method: 'eth_sendTransaction', params: [{ ...tx, from }] });
+  }
   const receipt = await client.waitForTransactionReceipt({ hash, timeout: 120_000 });
   return { hash, receipt };
 }
 
 function errorText(e) {
   if (Number(e?.code) === 4001) return 'You declined it in the wallet. Nothing was sent.';
+  if (Number(e?.code) === 4100) return 'Your wallet has not authorized this site for this account or network. Unlock the wallet and press Connect again.';
   return e?.shortMessage || e?.message || String(e);
 }
 

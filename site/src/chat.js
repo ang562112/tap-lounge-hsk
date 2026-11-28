@@ -38,7 +38,7 @@ Placing an order card
 - If the side or the amount is unclear, ask for it instead of guessing, and don't add a tag.
 
 Market and wallet talk
-- Use only the numbers in the snapshots below. Don't predict prices. A spread "opportunity" excludes transfer cost and time; say so if you mention it.
+- Use only the numbers in the snapshots below (the HSKSwap numbers were read from HSK mainnet by the visitor's browser a few seconds ago; exchange quotes come from the server). Don't predict prices. A spread "opportunity" excludes transfer cost and time; say so if you mention it.
 - The wallet snapshot comes from the visitor's browser and may be a few seconds old.
 
 Safety (always)
@@ -86,7 +86,28 @@ export function buildSystem({ market = null, wallet = null, now = Date.now() } =
 // Input
 // ---------------------------------------------------------------------------------------------------------------
 
-/** Checks the browser's body. Returns { messages, wallet } or { error }. Keeps the last messages, alternating, ending with user. */
+/**
+ * The HSKSwap snapshot the visitor's browser read from HSK mainnet (the RPCs refuse Cloudflare Worker requests, so the
+ * Worker cannot read the pool itself). Numbers only, each in a sane range; anything else is dropped. It only feeds this
+ * visitor's own conversation.
+ */
+export function readBrowserMarket(m) {
+  if (!m || typeof m !== 'object') return null;
+  const num = (v, lo, hi) => (typeof v === 'number' && fin(v) && v >= lo && v <= hi ? v : null);
+  const price = num(m.price, 1e-9, 1e6);
+  if (price == null) return null;
+  const impact = Array.isArray(m.impact) ? m.impact.slice(0, 3).map((r) => ({ usd: num(r?.usd, 1, 1e7), buyBps: num(r?.buyBps, 0, 1e4), sellBps: num(r?.sellBps, 0, 1e4) })).filter((r) => r.usd != null && r.buyBps != null && r.sellBps != null) : [];
+  const changeBps = num(m.changeBps, -1e4, 1e4);
+  const oPrice = num(m.oracle?.price, 1e-9, 1e6);
+  return {
+    dex: { price, whsk: num(m.whsk, 0, 1e13), usdt: num(m.usdt, 0, 1e13) },
+    twap1h: changeBps == null ? null : { changeBps },
+    impact,
+    oracle: oPrice == null ? null : { price: oPrice, ageSec: num(m.oracle.ageSec, 0, 1e9) ?? 0, stale: m.oracle.stale === true },
+  };
+}
+
+/** Checks the browser's body. Returns { messages, wallet, market } or { error }. Keeps the last messages, alternating, ending with user. */
 export function readMessages(body) {
   const list = Array.isArray(body?.messages) ? body.messages : null;
   if (!list || !list.length) return { error: 'Say something first.' };
@@ -102,7 +123,7 @@ export function readMessages(body) {
   }
   while (clean.length && clean[0].role !== 'user') clean.shift();
   if (!clean.length || clean[clean.length - 1].role !== 'user') return { error: 'Say something first.' };
-  return { messages: clean, wallet: readWallet(body.wallet) };
+  return { messages: clean, wallet: readWallet(body.wallet), market: readBrowserMarket(body.market) };
 }
 
 /** The browser's wallet snapshot, numbers only (anything else is dropped). */

@@ -70,3 +70,16 @@ test('countMessage enforces the per-visitor and per-day caps without storing the
   assert.deepEqual(await countMessage(db, '203.0.113.9', { now }), { ok: false, reason: 'visitor', visitorLeft: 0 });
   assert.ok([...rows.keys()].every((k) => !k.includes('203.0.113.9')), 'the IP is never stored');
 });
+
+test('readBrowserMarket keeps sane numbers only, and readMessages passes it through', async () => {
+  const { readBrowserMarket } = await import('../src/chat.js');
+  const m = readBrowserMarket({ price: 0.0795, whsk: 5e6, usdt: 4e5, changeBps: 20, impact: [{ usd: 1000, buyBps: 54, sellBps: 54 }, { usd: 'x' }], oracle: { price: 0.0799, ageSec: 3600, stale: false } });
+  assert.deepEqual(m.dex, { price: 0.0795, whsk: 5e6, usdt: 4e5 });
+  assert.equal(m.impact.length, 1);
+  assert.equal(m.twap1h.changeBps, 20);
+  assert.equal(readBrowserMarket({ price: -1 }), null);
+  assert.equal(readBrowserMarket({ price: '0.07' }), null);
+  assert.equal(readBrowserMarket({ price: 0.07, changeBps: 1e9 }).twap1h, null);
+  const r = readMessages({ messages: [{ role: 'user', content: 'price?' }], market: { price: 0.08 } });
+  assert.equal(r.market.dex.price, 0.08);
+});

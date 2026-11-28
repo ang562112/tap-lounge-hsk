@@ -328,7 +328,7 @@ async function talk(text) {
   const out = bubble('…', 'agent');
   let reply = '';
   try {
-    const r = await fetch('/api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: history.slice(-12), wallet: walletSnapshot() }) });
+    const r = await fetch('/api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: history.slice(-12), wallet: walletSnapshot(), market: marketForAgent() }) });
     if (!r.ok || !r.body) {
       const j = await r.json().catch(() => ({}));
       throw new Error(j.error || "The agent couldn't answer just now.");
@@ -372,9 +372,20 @@ function listen() {
 
 // ---------- live HSKSwap (mainnet, read-only) ----------
 const market = createHskMarket({ fetchImpl: null, log: { warn() {} } });
+let lastMarket = null; // also sent with each chat message: HSK RPCs refuse the Worker, so the agent reads it from here
+function marketForAgent() {
+  const m = lastMarket;
+  if (!m?.dex || Date.now() - m.at > 120_000) return null;
+  return {
+    price: m.dex.price, whsk: m.dex.whsk, usdt: m.dex.usdt, changeBps: m.twap1h?.changeBps ?? null,
+    impact: (m.impact || []).map(({ usd, buyBps, sellBps }) => ({ usd, buyBps, sellBps })),
+    oracle: m.oracle ? { price: m.oracle.price, ageSec: m.oracle.ageSec, stale: m.oracle.stale } : null,
+  };
+}
 async function loadMarket() {
   try {
     const m = await market.view({ maxAgeMs: 25_000 });
+    lastMarket = m;
     $('mkPrice').textContent = `${fmt(m.dex.price, 4)} USDT`;
     const ch = m.twap1h?.changeBps;
     $('mkChange').textContent = Number.isFinite(ch) ? `${ch > 0 ? '+' : ''}${(ch / 100).toFixed(2)}% vs pool 1-hour average` : '1-hour average unavailable';

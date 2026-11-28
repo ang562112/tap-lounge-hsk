@@ -1,7 +1,7 @@
 // TAP Lounge × HSK Chain demo site: static pages from ./public, plus one API.
 //   POST /api/chat → "Talk to the agent": streams the agent's reply as plain text (src/chat.js)
 // Everything else (market reads, orders) runs in the visitor's browser against HSK Chain directly.
-import { createHskMarket } from '../../lounge/lib/hsk-market.js';
+import { CEX_VENUES, venueArb } from '../../lounge/lib/hsk-market.js';
 import { AI_URL, CHAT_MODEL, LIMITS, buildSystem, countMessage, readMessages, replyStream } from './chat.js';
 
 const MARKET_SECONDS = 30;
@@ -23,14 +23,22 @@ async function cached(ctx, origin, name, seconds, make) {
   return value;
 }
 
-// HSKSwap mainnet snapshot (pool, 1-hour TWAP, APRO, Gate/KuCoin/MEXC spread). History is dropped: one read per call.
-async function readMarket() {
-  try {
-    const { history, ...snap } = await createHskMarket({ log: { warn() {} } }).view();
-    return snap;
-  } catch {
-    return null;
-  }
+// HSK mainnet RPCs answer Cloudflare Worker requests with 403, so the HSKSwap numbers come from the visitor's browser
+// (it reads the pool directly, src/app.js) and the Worker only adds exchange quotes (Gate, KuCoin, MEXC) and the spread.
+async function readVenues() {
+  const rows = await Promise.all(CEX_VENUES.map(async (v) => {
+    try {
+      const r = await fetch(v.url, { signal: AbortSignal.timeout(4_000), headers: { accept: "application/json", "user-agent": "tap-lounge-hsk/1.0" } });
+      if (!r.ok) return null;
+      const q = v.parse(await r.json());
+      return Number.isFinite(q.bid) && Number.isFinite(q.ask) && q.bid > 0 && q.ask > 0 ? { name: v.name, bid: q.bid, ask: q.ask } : null;
+    } catch (e) {
+      console.warn(`${v.name} quote failed:`, e?.message || String(e));
+      return null;
+    }
+  }));
+  const ok = rows.filter(Boolean);
+  return ok.length ? ok : null;
 }
 
 async function chat(request, env, ctx) {
@@ -48,7 +56,7 @@ async function chat(request, env, ctx) {
   } catch {
     return json({ error: 'That message could not be read.' }, 400);
   }
-  const { messages, wallet, error } = readMessages(body);
+  const { messages, wallet, market: browserMarket, error } = readMessages(body);
   if (error) return json({ error }, 400);
 
   let quota;
@@ -63,7 +71,8 @@ async function chat(request, env, ctx) {
       : 'The agent has talked to a lot of people today and is resting. Come back tomorrow (UTC).' }, 429);
   }
 
-  const market = await cached(ctx, url.origin, 'hsk-market', MARKET_SECONDS, readMarket).catch(() => null);
+  const venues = await cached(ctx, url.origin, 'cex-quotes', MARKET_SECONDS, readVenues).catch(() => null);
+  const market = browserMarket ? { ...browserMarket, arb: venues ? venueArb({ price: browserMarket.dex.price, impact: browserMarket.impact, venues }) : null } : null;
   const system = buildSystem({ market, wallet });
   try {
     const stream = await replyStream({ key: env.DGRID_API_KEY, url: env.AI_URL || AI_URL, model: env.CHAT_MODEL || CHAT_MODEL, system, messages });

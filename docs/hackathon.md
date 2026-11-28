@@ -22,7 +22,7 @@ A voice-first trading agent for HSK Chain: it watches the HSKSwap market on-chai
 | Execute orders autonomously with strict risk control and stop-loss | The on-chain policy (`approve`) caps each order and the cumulative amount and holds buys after a sharp 1-hour drop. Every order is checked by the contract and the decision is recorded on-chain. The lounge adds daily/total loss stops, a pre-order depth check, smaller size in rough markets, and an emergency stop for everything |
 | Conversational interface: positions, PnL, size, frequency, risk appetite, target assets | Voice and text characters. "HSK 시세 어때?" answers with the live HSKSwap price, 1-hour change and spread. "HSK 0.5 테더 매수해 줘" builds an order card that the user approves in their own wallet; "주문 됐어?" answers from the last on-chain result |
 
-The AI never signs and never holds keys. It turns words into a structured order and explains the market; the user picks the side and signs, and the contract decides whether that order may run.
+By default the AI never signs and never holds keys. It turns words into a structured order and explains the market; the user picks the side and signs, and the contract decides whether that order may run. The lounge also has an optional agent mode on testnet: a testnet-only key held by the lounge signs orders with no clicks, inside the same on-chain limits. It sends clear orders at once and asks "send it?" for anything ambiguous.
 
 ## Official HSK products used
 
@@ -72,7 +72,7 @@ In this repository:
 | HSKSwap live market + spread detection | `lounge/lib/hsk-market.js` (tests: `lounge/test/hsk-market.test.js`) |
 | HSK order flow (owner-signed: one token approval up to the cumulative cap → swapOrder per order; a sell first wraps any missing HSK into WHSK) | `lounge/lib/hsk-testnet.js` (tests: `lounge/test/hsk-testnet-swap.test.js`), `lounge/lib/voice/hsk-voice.js`, `lounge/public/js/hsk-wallet.js` |
 | Voice skill for market questions | `lounge/skills/hsk-market/SKILL.md` |
-| Browser demo (no server, no keys) | `site/` |
+| Browser demo (orders need no server and no keys; the chat agent is one Worker route) | `site/` |
 
 The rest of the TAP Lounge app (voice runtime, risk controls such as daily/total loss stops, depth checks and volatility sizing, the strategy flow screen) stays in the private app repository because it carries API keys and licensed character assets.
 

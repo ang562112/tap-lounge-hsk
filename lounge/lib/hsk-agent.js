@@ -29,7 +29,8 @@ const tokenAbi = parseAbi(['function approve(address, uint256) returns (bool)', 
 const TOTAL_CAP_MICRO = 20_000_000n;
 // 워밍업(시연 전에 한 번): 전략 승인 · 사용 승인 둘 · WHSK 와 USDT 를 조금씩 미리 — 무대에서는 주문마다 스왑 거래 하나만
 export const WARM = Object.freeze({ usdt: 1.5, sellUsdt: 2, whskUsdt: 2.5, gasKeep: 0.015 });
-const reject = (message, status = 400, code = null) => { throw Object.assign(new Error(message), { status, code }); };
+const reject = (message, status = 400, code = null) => { throw Object.assign(new Error(message), { status, code, expose: true }); };
+export const AGENT_RATE = Object.freeze({ max: 12, windowMs: 10 * 60_000 }); // 주문은 10분에 12번까지(막힌 주문도 가스와 주문 번호를 쓴다)
 
 /** data/hsk-agent.key 를 읽거나 처음이면 만든다(0600). 돌려주는 건 계정 객체뿐 */
 export function loadAgentAccount(file, { create = true, fsImpl = fs } = {}) {
@@ -69,6 +70,12 @@ export function createHskAgent({ hsk, account, stateFile = null, publicClient = 
     return fees;
   }
 
+  const readOn = () => {
+    if (stateFile) { try { on = JSON.parse(fs.readFileSync(stateFile, 'utf8')).on === true; } catch { /* 파일이 없으면 지금 값 그대로 */ } }
+    return on;
+  };
+  const recent = []; // 최근 주문 시각(너무 잦은 주문 막기)
+
   function setMode(value) {
     on = value === true;
     if (stateFile) {
@@ -79,7 +86,7 @@ export function createHskAgent({ hsk, account, stateFile = null, publicClient = 
 
   async function status() {
     const st = await hsk.state(address);
-    return { on, address, busy: !!running, ...st };
+    return { on: readOn(), address, busy: !!running, ...st };
   }
 
   // 한 거래 보내기: 체인 번호 · 받는 주소 · 보내는 사람을 확인한 뒤 서명, 영수증까지 기다린다
@@ -119,17 +126,33 @@ export function createHskAgent({ hsk, account, stateFile = null, publicClient = 
    * 주문 카드 하나를 끝까지: { side, amount, id, expiresAt } → { status, message, hash, link, decision, amount, swap, steps }
    * onStep({ step, text, hash?, done? }): 단계마다 화면·캐릭터에 알린다
    */
-  async function run(card, { onStep = () => {} } = {}) {
-    if (!on) reject('에이전트 자동 실행이 꺼져 있어요. 지갑 칸에서 켜 주세요.', 409, 'agent_off');
+  async function run(card, { onStep = () => {}, shouldStop = () => false } = {}) {
+    if (!readOn()) reject('에이전트 자동 실행이 꺼져 있어요. 지갑 칸에서 켜 주세요.', 409, 'agent_off');
     if (running) reject('에이전트가 앞 주문을 처리하는 중이에요. 끝나면 다시 말해 주세요.', 409, 'agent_busy');
+    while (recent.length && now() - recent[0] > AGENT_RATE.windowMs) recent.shift();
+    if (recent.length >= AGENT_RATE.max) reject('에이전트 주문이 너무 잦아요. 몇 분 뒤에 다시 말해 주세요.', 429, 'agent_rate');
+    recent.push(now());
+    // 멈춤 스위치(자동 실행 끄기 · 비상 정지)는 거래를 보내기 직전마다 다시 본다 — 이미 보낸 거래는 되돌릴 수 없다
+    const checkStop = () => {
+      if (!readOn()) reject('에이전트 자동 실행이 꺼져서 여기서 멈췄어요.', 409, 'agent_off');
+      if (shouldStop()) reject('비상 정지 중이라 여기서 멈췄어요.', 409, 'stopped');
+    };
     const steps = [];
     const note = (s) => { steps.push(s); try { onStep(s); } catch { /* 알림은 없어도 주문은 간다 */ } };
     running = (async () => {
       const st = await ensurePolicy(note);
       const order = { address, action: 'order', side: card.side, amount: String(card.amount), id: card.id, expiresAt: card.expiresAt, version: String(st.version) };
+      let lastStep = null;
       for (let i = 0; i < 7; i++) {
-        const p = await hsk.prepare(order);
+        let p = await hsk.prepare(order);
+        // 방금 끝낸 준비 단계가 또 오면 체인 읽기가 한 박자 늦은 것 — 같은 거래를 다시 서명하지 않고 잠깐 기다려 본다
+        for (let w = 0; w < 6 && lastStep && p.step === lastStep; w++) {
+          await sleep(700);
+          p = await hsk.prepare(order);
+        }
+        checkStop();
         if (p.step && p.step !== 'swap') {
+          lastStep = p.step;
           note({ step: p.step, text: p.stepText });
           const sent = await sendStep(p.transaction, (hash) => note({ step: p.step, text: p.stepText, hash, sent: true }));
           if (sent.status !== 'success') reject(`${p.stepText} 거래가 체인에서 실패했어요.`, 502);
@@ -162,12 +185,13 @@ export function createHskAgent({ hsk, account, stateFile = null, publicClient = 
    * 이미 된 것은 건너뛴다. 매도는 계약을 거치는 실제 주문이라 누적 한도에 든다(기본 2 USDT).
    */
   async function warmup({ onStep = () => {} } = {}) {
-    if (!on) reject('에이전트 자동 실행이 꺼져 있어요. 지갑 칸에서 켜 주세요.', 409, 'agent_off');
+    if (!readOn()) reject('에이전트 자동 실행이 꺼져 있어요. 지갑 칸에서 켜 주세요.', 409, 'agent_off');
     if (running) reject('에이전트가 앞 일을 처리하는 중이에요.', 409, 'agent_busy');
     const steps = [];
     const note = (x) => { steps.push(x); try { onStep(x); } catch { /* 위와 같다 */ } };
     running = (async () => {
-      let st = await ensurePolicy(note);
+      await ensurePolicy(note);
+      let st = await hsk.state(address);
       const price = Number(st.price); // USDT per WHSK(테스트넷 풀)
       if (!(price > 0)) reject('테스트넷 풀 가격을 못 읽었어요.', 503);
       const left = TOTAL_CAP_MICRO - BigInt(Math.round(Number(st.turnover || 0) * 1e6));
@@ -216,10 +240,12 @@ export function createHskAgent({ hsk, account, stateFile = null, publicClient = 
         }
       }
       const end = await hsk.state(address);
-      return { ok: true, steps, whsk: end.whsk, usdt: end.usdt, gas: end.gas, turnover: end.turnover };
+      // 준비가 다 됐는지(무대에서 매수·매도가 거래 1번으로 되는지) 같이 알려 준다 — HSK 가 모자라면 일부만 된다
+      return { ok: true, steps, whsk: end.whsk, usdt: end.usdt, gas: end.gas, turnover: end.turnover,
+        buyReady: Number(end.usdt || 0) >= 1, sellReady: Number(end.whsk || 0) * price >= 1 };
     })();
     try { return await running; } finally { running = null; }
   }
 
-  return { address, isOn: () => on, setMode, status, run, warmup, busy: () => !!running };
+  return { address, isOn: readOn, setMode, status, run, warmup, busy: () => !!running };
 }

@@ -187,7 +187,7 @@ export function hskIntent(text, { weak = true, unnamed = false } = {}) {
   // 주문: 방향 하나 · 수량 하나 · 시키는 말. 하나라도 걸리면 카드를 만들지 않고 말하는 법을 알려 준다(hsk_help)
   const asking = ASKING.test(t) || (/\?$/.test(t) && !REQUEST.test(t));
   if (strong && !other && (side === 'buy' || side === 'sell') && values.length <= 1 && !values.some(Number.isNaN)
-    && !NEGATED.test(t) && !asking && !PAST.test(t) && (values.length || !triedAmount(t) || portionOf(t, side))) {
+    && !NEGATED.test(t) && !asking && !PAST.test(t) && !notAnOrder(t) && (values.length || !triedAmount(t) || portionOf(t, side))) {
     if (values.length) return { kind: 'hsk_order', side, amount: values[0] };
     const portion = portionOf(t, side);
     return portion ? { kind: 'hsk_order', side, amount: null, portion } : { kind: 'hsk_order', side, amount: HSK_DEFAULT_AMOUNT, defaulted: true };
@@ -206,7 +206,7 @@ function namedOrder(t) {
   const buy = BUY.test(rest), sell = SELL.test(rest);
   if (buy === sell) return null; // 방향이 없거나 둘 다
   const asking = ASKING.test(t) || (/\?$/.test(t) && !REQUEST.test(t));
-  if (asking || NEGATED.test(t) || PAST.test(t)) return null;
+  if (asking || NEGATED.test(t) || PAST.test(t) || notAnOrder(t)) return null;
   if (values.length === 1 && !Number.isNaN(values[0])) return { kind: 'hsk_order', side: buy ? 'buy' : 'sell', amount: values[0] };
   const portion = !values.length ? portionOf(t, buy ? 'buy' : 'sell') : null;
   if (portion) return { kind: 'hsk_order', side: buy ? 'buy' : 'sell', amount: null, portion };
@@ -219,10 +219,33 @@ function namedOrder(t) {
 // 11-28 사용자 "매도까지 가능하게": 수량 대신 '얼마만큼'을 말한 매매. 금액은 런타임이 지갑 잔고·직전 주문으로 정한다(lib/voice/runtime.js)
 //   all  "전부·다·모두·전량 팔아"(매도 = WHSK 전부, 매수 = USDT 전부) · half "절반·반만 팔아"
 //   last "방금 산 거·그거·다시 팔아"(매도) · "다시·한 번 더 사"(매수) — 직전 체결 금액. "그거 사 줘"는 연습 계좌 추천 따라가기라 매수에는 안 받는다
-const PORTION_ALL = /전부|전량|모두|몽땅|올인|(?<![가-힣])다(?=\s*(?:팔|매도|사|매수|판매|구매))|(?:all|everything)(?![a-z])/i;
-const PORTION_HALF = /절반|반만|(?<![가-힣])반(?=\s*(?:팔|매도|사|매수))|half(?![a-z])/i;
+const PORTION_ALL = /전부|전량|모두|몽땅|올인|(?<![가-힣])다(?=\s*(?:팔|매도|사|매수|판매|구매))|(?<![a-z])(?:all|everything)(?![a-z])/i;
+const PORTION_HALF = /절반|반만|(?<![가-힣])반(?=\s*(?:팔|매도|사|매수))|(?<![a-z])half(?![a-z])/i;
 const PORTION_LAST_SELL = /방금|아까|산\s*(?:거|것|만큼)|그거|그것|이거|다시|한\s*번\s*더|(?<![가-힣])또(?![가-힣])/;
 const PORTION_LAST_BUY = /다시|한\s*번\s*더|(?<![가-힣])또(?![가-힣])/;
+// 11-28 검수: 에이전트 자동 실행에서는 주문으로 읽힌 말이 클릭 없이 나갈 수 있다 — 캐릭터가 하는 말(되울림)·혼잣말·남 얘기는 주문이 아니다
+const REPORT = /보낼게|보낼까|보냈|맞으면|됐다|됐어|끝났|완료|준비했|띄워\s*놨|적어\s*(?:뒀|놨)|만들어\s*놨|기록까지|말해\s*줄게|잡았어|(?<![a-z])(?:i'?ll tell you|sending it|say yes|is ready|is done|on record)(?![a-z])/i;
+const MUSING = /야\s*(?:하나|할까|되나|돼|겠)|하고\s*있|는\s*중|버렸|신호|더라|(?:한|판|산)대|할\s*듯|것\s*같|모두가|다들|남들|사람들|(?<![a-z])(?:they|everyone|people|all the time)(?![a-z])/i;
+const notAnOrder = (t) => REPORT.test(t) || MUSING.test(t);
+// 이름 없는 주문은 "주문하는 말로만" 이뤄져야 한다 — 다른 낱말이 하나라도 남으면(다른 종목 · 연습 계좌 · 남 얘기) 받지 않는다
+const ORDER_ONLY = new RegExp([
+  '#', UNIT,
+  '한\\s*번\\s*더', '산\\s*(?:거|것|만큼)', '고\\s*싶어', '할\\s*거(?:야|예요|에요)', '해\\s*주세요', '해\\s*줘', '부탁해',
+  '매수', '매도', '판매', '구매', '팔아', '주문', '카드', '띄워', '넣어', '만들어', '보여',
+  '전부', '전량', '모두', '몽땅', '올인', '절반', '반만', '방금', '아까', '그거', '그것', '이거', '다시',
+  '주세요', '줄래', '주라', '할게', '할래', '하자', '거야', '거예요', '거에요', '어치', '만큼', '으로',
+  '타카키', '클로이', '헬시', '포포', '오케이', '그럼', '이제', '좋아', '일단', '그냥', '빨리', '바로', '지금', '그래',
+  '(?<![a-z])(?:buy|sell|purchase|please|me|it|now|for|of|worth|some|all|everything|half|again|card|order|a|an|the|put|up|make|show|ok|okay|then|just|and|to|my)(?![a-z])',
+  '[사팔살줘해래게자다반또를을로만도치씩좀음어응아야요]',
+].join('|'), 'gi');
+const orderOnly = (rest) => rest.replace(ORDER_ONLY, '').replace(/[\s.,!?~…'"·\-]+/g, '') === '';
+// 분명한 주문 = 이름(HSK·해시키·WHSK)이나 "테스트넷"을 말했고 테더 수량도 말한 것. 에이전트 자동 실행은 이런 말만 바로 보낸다 —
+// 방향만 말했거나("매수") 수량을 안 말했거나("HSK 사 줘") '전부·그거'처럼 풀어야 하는 말은 카드를 띄우고 한 번 되묻는다(lib/voice/runtime.js)
+export function hskExplicit(text, intent) {
+  if (intent?.kind !== 'hsk_order' || intent.defaulted || intent.portion) return false;
+  const t = String(text ?? '').normalize('NFKC');
+  return NAME.test(t) || TESTNET.test(t);
+}
 export function portionOf(t, side) {
   if (PORTION_HALF.test(t)) return 'half';
   if (PORTION_ALL.test(t)) return 'all';
@@ -235,6 +258,7 @@ function unnamedOrder(t) {
   const { values, rest } = amountsOf(t);
   const buy = BUY.test(rest), sell = SELL.test(rest);
   if (buy === sell) return null;
+  if (!orderOnly(rest) || notAnOrder(t)) return null;
   const card = /카드|(?<![a-z])card(?![a-z])/i.test(rest);
   // "매수", "음, 살 거야", "팔아 줘"처럼 방향만 짧게 말한 것도(HSK 얘기 중이니까) 1 테더 카드
   const bare = BARE_SIDE.test(t.replace(/[.!~…,]+/g, ' ').replace(/\s+/g, ' ').trim());

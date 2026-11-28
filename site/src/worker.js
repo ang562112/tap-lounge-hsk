@@ -44,7 +44,8 @@ async function readVenues() {
 async function chat(request, env, ctx) {
   const url = new URL(request.url);
   const origin = request.headers.get('origin');
-  if (origin && origin !== url.origin) return json({ error: 'Not allowed' }, 403);
+  // Browsers always send Origin on a POST fetch; a request without it is not the page
+  if (origin !== url.origin) return json({ error: 'Not allowed' }, 403);
   if (!env.DGRID_API_KEY || !env.DB) return json({ error: 'The agent is not set up yet. Please check back soon.' }, 503);
   const len = Number(request.headers.get('content-length') || 0);
   if (len > LIMITS.bodyBytes) return json({ error: 'That message is too long.' }, 413);
@@ -56,7 +57,7 @@ async function chat(request, env, ctx) {
   } catch {
     return json({ error: 'That message could not be read.' }, 400);
   }
-  const { messages, wallet, market: browserMarket, error } = readMessages(body);
+  const { messages, wallet, market: browserMarket, card, error } = readMessages(body);
   if (error) return json({ error }, 400);
 
   let quota;
@@ -73,7 +74,7 @@ async function chat(request, env, ctx) {
 
   const venues = await cached(ctx, url.origin, 'cex-quotes', MARKET_SECONDS, readVenues).catch(() => null);
   const market = browserMarket ? { ...browserMarket, arb: venues ? venueArb({ price: browserMarket.dex.price, impact: browserMarket.impact, venues }) : null } : null;
-  const system = buildSystem({ market, wallet });
+  const system = buildSystem({ market, wallet, card });
   try {
     const stream = await replyStream({ key: env.DGRID_API_KEY, url: env.AI_URL || AI_URL, model: env.CHAT_MODEL || CHAT_MODEL, system, messages });
     return new Response(stream, {

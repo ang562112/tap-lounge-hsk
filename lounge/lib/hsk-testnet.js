@@ -37,7 +37,8 @@ const GAS_RESERVE = 2_000_000_000_000_000n; // 0.002 HSK: 바꾸기 뒤에 승�
 const hashPattern = /^0x[0-9a-f]{64}$/i;
 const same = (a, b) => typeof a === 'string' && a.toLowerCase() === b?.toLowerCase();
 // code: 화면이 오류 종류를 글자 맞추기 없이 알게(캐릭터가 그 단계의 말을 고른다 — lib/voice/hsk-voice.js)
-const reject = (message, status = 400, code = null) => { throw Object.assign(new Error(message), { status, code }); };
+// expose: 우리가 쓴 안내문이라 화면에 그대로 보여도 되는 오류(viem 의 HTTP 오류도 status 가 있어서 status 만으로는 구분이 안 된다 — 11-28 검수)
+const reject = (message, status = 400, code = null) => { throw Object.assign(new Error(message), { status, code, expose: true }); };
 const account = (value) => typeof value === 'string' && isAddress(value, { strict: false })
   ? value.toLowerCase() : reject('유효한 지갑 주소가 필요해요.');
 
@@ -52,7 +53,7 @@ function eventIn(receipt, address, abi, name) {
   return null;
 }
 
-export function createHskTestnet({ client = createPublicClient({ chain, transport: http(undefined, { timeout: 8_000, retryCount: 1 }) }), now = Date.now } = {}) {
+export function createHskTestnet({ client = createPublicClient({ chain, transport: http(undefined, { timeout: 8_000, retryCount: 1 }) }), now = Date.now, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
   function config() {
     return { studio, executor, whsk, usdt, swap: true, chainId: '0x85', chainName: chain.name, nativeCurrency: chain.nativeCurrency,
       rpcUrls: chain.rpcUrls.default.http, blockExplorerUrls: [chain.blockExplorers.default.url] };
@@ -197,12 +198,18 @@ export function createHskTestnet({ client = createPublicClient({ chain, transpor
       transaction: { from, to: executor, data: encodeFunctionData({ abi: executorAbi, functionName: 'swapOrder', args }), value: '0x0', gas: '0x7a120' } };
   }
 
-  async function simulateSwap(from, args) {
+  async function simulateSwap(from, args, retry = true) {
     try {
       await client.simulateContract({ account: from, address: executor, abi: executorAbi, functionName: 'swapOrder', args });
     } catch (e) {
       const match = e.walk?.((item) => item.data?.errorName);
       const name = match?.data?.errorName;
+      // 계약은 한 지갑의 견적 시각이 앞 주문보다 늦어야 받는다 — 앞 주문(예: 매수 자금 만들기 매도)과 같은 블록 시각이면 InvalidQuote.
+      // 다음 블록(2초)을 기다렸다가 한 번만 다시 본다(11-28 검수: 메인넷 복사 시험이 가끔 이걸로 실패했다)
+      if (name === 'InvalidQuote' && retry) {
+        await sleep(2200);
+        return simulateSwap(from, args, false);
+      }
       if (name === 'InsufficientGas') reject('가스 한도가 모자라요. 다시 주문해 주세요.', 409);
       if (name === 'AlreadyHandled') reject('이미 처리한 주문입니다.', 409);
       if (name === 'ExpiredOrder') reject('주문 카드가 만료됐어요. 다시 말해 주세요.', 409, 'expired');

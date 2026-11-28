@@ -4,7 +4,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createHskAgent, loadAgentAccount, AGENT_CHAIN_ID } from '../lib/hsk-agent.js';
+import { createHskAgent, loadAgentAccount, AGENT_CHAIN_ID, AGENT_RATE } from '../lib/hsk-agent.js';
+import { createHskCards } from '../lib/hsk-cards.js';
 import deployment from '../lib/hsk-testnet-deployment.json' with { type: 'json' };
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'hsk-agent-'));
@@ -133,4 +134,60 @@ test('워밍업: 전략 승인 → 사용 승인 둘 → HSK 바꾸기(가스 �
   const wrapped = Number(f.sent[3].value) / 1e18;
   assert.ok(Math.abs(wrapped - Math.min((4.5 / 54) * 1.03, 0.1 - 0.015)) < 1e-6, String(wrapped));
   assert.ok(wrapped <= 0.1 - 0.015);
+});
+
+test('11-28 검수: 워밍업은 주문 뒤에도 다시 돌 수 있다 · 끄면 다음 거래 전에 멈춘다 · 비상 정지 · 10분 12번', async () => {
+  // 주문으로 전략 버전을 기억한 뒤에도 워밍업이 가격을 읽는다(예전: "풀 가격을 못 읽었어요")
+  const f = fakes({ steps: [] });
+  const agent = createHskAgent({ ...f, account: ACCOUNT, sleep: async () => {} });
+  agent.setMode(true);
+  await agent.run(card);
+  assert.equal((await agent.warmup()).ok, true);
+  // 도는 중에 끄면 다음 거래를 보내기 전에 멈춘다
+  const g = fakes({ steps: ['wrap', 'approve'] });
+  const b = createHskAgent({ ...g, account: ACCOUNT, sleep: async () => {} });
+  b.setMode(true);
+  await assert.rejects(b.run({ ...card, id: `0x${'11'.repeat(32)}` }, { onStep: (x) => { if (x.step === 'wrap' && x.done) b.setMode(false); } }), (e) => e.code === 'agent_off');
+  assert.equal(g.sent.length, 1, '바꾸기 하나만 나가고 멈춘다');
+  // 비상 정지
+  const h = fakes({ steps: [] });
+  const c = createHskAgent({ ...h, account: ACCOUNT, sleep: async () => {} });
+  c.setMode(true);
+  await assert.rejects(c.run(card, { shouldStop: () => true }), (e) => e.code === 'stopped');
+  assert.equal(h.sent.length, 0);
+  // 횟수 상한
+  const r = fakes({ steps: [] });
+  const d = createHskAgent({ ...r, account: ACCOUNT, sleep: async () => {} });
+  d.setMode(true);
+  for (let k = 0; k < AGENT_RATE.max; k++) await d.run({ ...card, id: `0x${String(k).padStart(64, '0')}` });
+  await assert.rejects(d.run({ ...card, id: `0x${'ee'.repeat(32)}` }), (e) => e.code === 'agent_rate');
+});
+
+test('11-28 검수: 방금 끝낸 준비 단계가 또 오면(체인 읽기가 늦음) 다시 서명하지 않고 기다린다', async () => {
+  const f = fakes({ steps: ['wrap', 'wrap', 'wrap', 'approve'] }); // 바꾸기가 두 번 더 낡은 답으로 온다
+  const agent = createHskAgent({ ...f, account: ACCOUNT, sleep: async () => {} });
+  agent.setMode(true);
+  const r = await agent.run(card);
+  assert.equal(r.status, 'confirmed');
+  assert.deepEqual(f.sent.map((t) => (t.value > 0n ? 'wrap' : t.to === deployment.executor ? 'swap' : 'approve')), ['wrap', 'approve', 'swap']);
+});
+
+test('주문 카드 장부: 음성이 만든 카드만 · 한 번만 · 분명한 주문이 아니면 "응"이나 버튼 뒤에 · 만료', () => {
+  let t = 1_000_000;
+  const cards = createHskCards({ now: () => t });
+  const id = (c) => `0x${c.repeat(32)}`;
+  assert.deepEqual(cards.take(id('aa')), { error: 'unknown' });
+  cards.issue({ id: id('aa'), side: 'buy', amount: 1, expiresAt: t + 300_000, auto: true });
+  assert.equal(cards.take(id('aa')).card.side, 'buy');
+  assert.deepEqual(cards.take(id('aa')), { error: 'unknown' }, '한 번만');
+  cards.issue({ id: id('bb'), side: 'sell', amount: 2, expiresAt: t + 300_000, auto: false });
+  assert.deepEqual(cards.take(id('bb')), { error: 'unconfirmed' });
+  assert.equal(cards.take(id('bb'), { clicked: true }).card.amount, 2, '버튼');
+  cards.issue({ id: id('cc'), side: 'sell', amount: 2, expiresAt: t + 300_000, auto: false });
+  cards.confirm(id('cc'));
+  assert.ok(cards.take(id('cc')).card, '"응"');
+  cards.issue({ id: id('dd'), side: 'buy', amount: 1, expiresAt: t + 1000, auto: true });
+  t += 2000;
+  assert.deepEqual(cards.take(id('dd')), { error: 'expired' });
+  assert.equal(cards.issue({ id: 'nope' }), false);
 });

@@ -106,7 +106,9 @@ async function connect() {
   } finally { setBusy(false); }
 }
 
+let flowOwner = null; // the account a signing flow started with
 async function sameWallet() {
+  if (flowOwner && owner !== flowOwner) throw new Error('The wallet account changed during this order. Start the order again.');
   let [selected] = await window.ethereum.request({ method: 'eth_accounts' });
   // A locked wallet or an expired connection returns no accounts: ask again (no pop-up if still connected)
   if (!selected) [selected] = await window.ethereum.request({ method: 'eth_requestAccounts' });
@@ -127,13 +129,14 @@ async function send(tx) {
   await sameWallet();
   let from = await authorize();
   let hash;
+  // chainId pins the transaction to HSK testnet even if the wallet switches network between the check and the signature
   try {
-    hash = await window.ethereum.request({ method: 'eth_sendTransaction', params: [{ ...tx, from }] });
+    hash = await window.ethereum.request({ method: 'eth_sendTransaction', params: [{ ...tx, from, chainId: CHAIN_HEX }] });
   } catch (e) {
     if (Number(e?.code) !== 4100) throw e;
     await ensureChain();
     from = await authorize();
-    hash = await window.ethereum.request({ method: 'eth_sendTransaction', params: [{ ...tx, from }] });
+    hash = await window.ethereum.request({ method: 'eth_sendTransaction', params: [{ ...tx, from, chainId: CHAIN_HEX }] });
   }
   const receipt = await client.waitForTransactionReceipt({ hash, timeout: 120_000 });
   return { hash, receipt };
@@ -238,8 +241,10 @@ async function placeOrder() {
   $('steps').innerHTML = '';
   try {
     await ensureChain();
+    flowOwner = owner;
     const o = orderInput();
-    const deadline = BigInt(Math.floor(Date.now() / 1000) + 300);
+    const newDeadline = () => BigInt(Math.floor(Date.now() / 1000) + 300); // each signed order gets its own 5 minutes
+    const deadline = newDeadline();
     const orderId = toHex(crypto.getRandomValues(new Uint8Array(32)));
     let p = await plan(o);
     // Setup steps, each signed by the user: wrap missing HSK for a sell, then one token approval up to the remaining cap
@@ -274,16 +279,27 @@ async function placeOrder() {
     }
     const held = p.decision !== o.sideN;
     const [, floorOut] = await read(dep.executor, executorAbi, 'previewSwap', [o.sideN, p.amountIn]);
-    const args = [snap.policy.version, orderId, o.sideN, p.amountIn, floorOut, deadline];
-    await client.simulateContract({ account: owner, address: dep.executor, abi: executorAbi, functionName: 'swapOrder', args });
+    const args = [snap.policy.version, orderId, o.sideN, p.amountIn, floorOut, newDeadline()];
+    await simulate(args);
     const li = log(held ? `The contract will hold this order (${DECISIONS[p.decision]}). Sign to record the hold on-chain; no token moves.` : 'Swap on HSKSwap · sign in your wallet');
     const { hash, receipt } = await send({ to: dep.executor, value: '0x0', gas: SWAP_GAS, data: encodeFunctionData({ abi: executorAbi, functionName: 'swapOrder', args }) });
     if (receipt.status !== 'success') throw new Error('The order transaction failed on-chain. Your tokens did not move.');
     li.textContent = resultText(receipt, o.sideN);
-    li.className = held ? 'warn' : 'ok';
+    li.className = /^(Bought|Sold) on HSKSwap/.test(li.textContent) ? 'ok' : 'warn'; // what the chain did, not what we expected
     linkTx(li, hash);
   } catch (e) { log(errorText(e), 'bad'); }
-  finally { setBusy(false); await refresh(); }
+  finally { flowOwner = null; setBusy(false); await refresh(); }
+}
+
+// The contract needs each of a wallet's orders to carry a later quote time than the one before. Right after another
+// order of ours (the USDT-making sell) the simulation can still see that block: wait for the next block and retry once.
+async function simulate(args) {
+  const call = () => client.simulateContract({ account: owner, address: dep.executor, abi: executorAbi, functionName: 'swapOrder', args });
+  try { return await call(); } catch (e) {
+    if (e?.walk?.((x) => x?.data?.errorName === 'InvalidQuote') == null) throw e;
+    await new Promise((r) => setTimeout(r, 2200));
+    return call();
+  }
 }
 
 // Testnet USDT has no faucet. When a buy is short of USDT, sell just enough WHSK first (wrapping HSK if needed):
@@ -318,7 +334,7 @@ async function fundBuy(o, p, have, deadline) {
   if (Number(pd) !== 1) throw new Error(`The sell that makes USDT for this buy would not run: ${DECISIONS[Number(pd)] || 'held'}.`);
   const [, floorOut] = await read(dep.executor, executorAbi, 'previewSwap', [1, fundIn]);
   const args = [snap.policy.version, toHex(crypto.getRandomValues(new Uint8Array(32))), 1, fundIn, floorOut, deadline];
-  await client.simulateContract({ account: owner, address: dep.executor, abi: executorAbi, functionName: 'swapOrder', args });
+  await simulate(args);
   const li = log(`Make test USDT for the buy: sell ${fmt(Number(formatUnits(fundIn, 18)), 6)} WHSK on HSKSwap · sign in your wallet`);
   const { hash, receipt } = await send({ to: dep.executor, value: '0x0', gas: SWAP_GAS, data: encodeFunctionData({ abi: executorAbi, functionName: 'swapOrder', args }) });
   if (receipt.status !== 'success') throw new Error('The USDT-making sell failed on-chain. Your tokens did not move.');
@@ -358,7 +374,7 @@ function sized(intent) {
   if (intent.portion === 'last') { if (lastAmount) { amount = lastAmount; defaulted = false; } } else if (snap) {
     const base = intent.side === 'sell' ? Number(formatUnits(snap.whsk, 18)) * snap.price : (usdtDec == null ? 0 : Number(formatUnits(snap.usdt, usdtDec)));
     const raw = Math.floor(base * (intent.portion === 'half' ? 0.5 : 1) * 0.99 * 100) / 100; // 1% room for price moves
-    if (raw >= 0.01) { amount = Math.min(raw, 5); defaulted = false; }
+    if (raw >= 0.01) { amount = raw > 5 ? 4.9 : raw; defaulted = false; } // exactly 5 can tip over the cap if the price ticks up
   }
   return { ...intent, amount, defaulted };
 }
@@ -392,6 +408,7 @@ function walletSnapshot() {
     connected: true, approved: snap.ready,
     hsk: Number(formatUnits(snap.hsk, 18)), whsk: Number(formatUnits(snap.whsk, 18)), usdt: usdtDec == null ? null : Number(formatUnits(snap.usdt, usdtDec)),
     weight: snap.weight == null ? null : Math.round(snap.weight * 10) / 10, used: Number(formatUnits(snap.turnover, 6)),
+    testPrice: snap.price,
   };
 }
 
@@ -403,12 +420,14 @@ async function talk(text) {
   $('cmd').value = '';
   bubble(text, 'user');
   history.push({ role: 'user', content: text });
-  const local = hskIntent(text, { unnamed: true });
-  if (local?.kind === 'hsk_order') fillCard(sized(local));
+  const asking = /\?\s*$/.test(text) || /^(?:is|are|should|shall|can|could|would|will|do|does|did|what|how|why|when|where|which)\b/i.test(text);
+  const parsed = asking ? null : hskIntent(text, { unnamed: true });
+  const local = parsed?.kind === 'hsk_order' ? sized(parsed) : null;
+  if (local) fillCard(local);
   const out = bubble('…', 'agent');
   let reply = '';
   try {
-    const r = await fetch('/api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: history.slice(-12), wallet: walletSnapshot(), market: marketForAgent() }) });
+    const r = await fetch('/api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: history.slice(-12), wallet: walletSnapshot(), market: marketForAgent(), card: local ? { side: local.side, amount: local.amount, portion: local.portion || null, defaulted: !!local.defaulted } : null }) });
     if (!r.ok || !r.body) {
       const j = await r.json().catch(() => ({}));
       throw new Error(j.error || "The agent couldn't answer just now.");
@@ -425,7 +444,7 @@ async function talk(text) {
     const left = r.headers.get('x-messages-left');
     if (left != null && Number(left) <= 5) $('cmdNote').textContent = `${left} messages left today.`;
     const tag = orderTag(reply);
-    if (tag && local?.kind !== 'hsk_order') fillCard(tag);
+    if (tag && !local && !asking) fillCard(tag); // a question never fills the card, even if the agent adds a tag
     out.textContent = stripTag(reply) || '…';
     history.push({ role: 'assistant', content: stripTag(reply) });
   } catch (e) {

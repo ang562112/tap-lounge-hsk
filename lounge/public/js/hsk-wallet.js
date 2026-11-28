@@ -45,7 +45,7 @@ export function mountHskWallet(el, { onEvent = () => {}, onState = () => {} } = 
       <label title="켜면 카드가 뜨자마자 라운지의 테스트넷 전용 지갑이 클릭 없이 서명해요. 계약 한도는 그대로예요"><input type="checkbox" id="hskAgentOn"> 에이전트 자동 실행 <span class="muted">(클릭 없이 · 테스트넷 전용 지갑)</span></label>
       <p id="hskAgentInfo" class="hsk-balance"></p>
       <div id="hskAgentFund" class="hsk-agent-fund" hidden><span class="muted">에이전트 지갑에 테스트 HSK를 넣어 주세요</span>
-        <button class="tk-mini" type="button" id="hskAgentTopup">내 지갑에서 0.05 HSK 보내기</button>
+        <button class="tk-mini" type="button" id="hskAgentTopup">내 지갑에서 0.1 HSK 보내기</button>
         <button class="tk-mini" type="button" id="hskAgentCopy">주소 복사</button>
         <a href="https://faucet.hskchain.net/faucet" target="_blank" rel="noopener">파우셋</a></div>
       <div class="hsk-agent-fund" id="hskAgentWarmRow" hidden><button class="tk-mini" type="button" id="hskAgentWarm">시연 준비(한 번)</button><span class="muted">승인·바꾸기·USDT 조금을 미리 — 무대에서는 주문마다 거래 1번</span></div>
@@ -112,7 +112,7 @@ export function mountHskWallet(el, { onEvent = () => {}, onState = () => {} } = 
     agentOn.checked = !!agent.on;
     agentInfo.textContent = agent.error ? `에이전트 지갑 ${short(agent.address)} · ${agent.error}`
       : `에이전트 지갑 ${short(agent.address)} · HSK ${fx(agent.gas, 4)} · WHSK ${fx(agent.whsk, 4)} · USDT ${fx(agent.usdt, 2)} · 누적 ${fx(agent.turnover, 2)} / 20 USDT${agent.busy ? ' · 처리 중' : ''}`;
-    agentFund.hidden = !(agent.on && Number(agent.gas) < 0.01);
+    agentFund.hidden = !(agent.on && Number(agent.gas) < 0.02);
     find('hskAgentWarmRow').hidden = !(agent.on && Number(agent.gas) >= 0.01);
     if (agent.on) share();
     paint();
@@ -120,11 +120,13 @@ export function mountHskWallet(el, { onEvent = () => {}, onState = () => {} } = 
   agentOn.addEventListener('change', async () => {
     const want = agentOn.checked;
     if (want && !window.confirm('에이전트 자동 실행을 켤까요?\n\n카드가 뜨면 클릭 없이 라운지의 HSK 테스트넷 전용 지갑이 바로 서명해 보내요. 테스트넷(가치 없는 토큰)에서만, 계약 한도(1회 5 · 누적 20 USDT) 안에서만 움직여요.')) { agentOn.checked = false; return; }
-    try { await post('agent/mode', { on: want }); } catch (e) { explain(errorText(e)); }
-    await loadAgent();
+    let failed = null;
+    try { await post('agent/mode', { on: want, ...(want ? { confirm: true } : {}) }); } catch (e) { failed = e; }
+    await loadAgent(); // 체크박스는 서버 상태 그대로
+    if (failed) { explain(`자동 실행을 ${want ? '켜지' : '끄지'} 못했어요: ${errorText(failed)}`); return; }
     if (!want) await (owner ? refresh() : Promise.resolve()).catch(() => {});
     share();
-    explain(want ? '에이전트 자동 실행 켜짐 · 말로 주문하면 바로 실행해요' : '에이전트 자동 실행 꺼짐 · 주문은 내 지갑에서 서명해요');
+    explain(want ? '에이전트 자동 실행 켜짐 · "HSK 1 테더 매수해 줘"처럼 분명한 주문은 바로, 나머지는 한 번 되묻고 보내요' : '에이전트 자동 실행 꺼짐 · 주문은 내 지갑에서 서명해요');
   });
   find('hskAgentCopy').addEventListener('click', () => { navigator.clipboard?.writeText(agent?.address || '').then(() => explain('에이전트 지갑 주소를 복사했어요. 파우셋에 붙여 넣으면 돼요.')).catch(() => explain(agent?.address || '')); });
   find('hskAgentTopup').addEventListener('click', async () => {
@@ -133,10 +135,12 @@ export function mountHskWallet(el, { onEvent = () => {}, onState = () => {} } = 
     try {
       await ensureChain();
       await sameWallet(owner);
-      const hash = await sendTx({ from: owner, to: agent.address, value: '0xb1a2bc2ec50000', data: '0x' }); // 0.05 HSK
-      explain(`에이전트 지갑으로 0.05 HSK 보냈어요 · 확인 중`);
-      for (let k = 0; k < 20; k++) { await sleep(2000); await loadAgent(); if (Number(agent?.gas) > 0.01) break; }
-      showReceipt({ hash }, '에이전트 지갑 충전 완료');
+      const before = Number(agent.gas) || 0;
+      const hash = await sendTx({ from: owner, to: agent.address, value: '0x16345785d8a0000', data: '0x' }); // 0.1 HSK
+      explain('에이전트 지갑으로 0.1 HSK 보냈어요 · 확인 중');
+      let arrived = false;
+      for (let k = 0; k < 20 && !arrived; k++) { await sleep(1500); await loadAgent(); arrived = Number(agent?.gas) > before + 0.05; }
+      showReceipt({ hash }, arrived ? '에이전트 지갑 충전 완료' : '보낸 거래를 아직 확인하지 못했어요. 잠시 뒤 잔고를 봐 주세요.');
     } catch (e) { explain(errorText(e)); }
   });
   // 에이전트 일(주문·준비)을 줄 단위로 읽는다: 보낸 순간 링크를 띄우고, 마지막 줄이 결과
@@ -175,34 +179,54 @@ export function mountHskWallet(el, { onEvent = () => {}, onState = () => {} } = 
     const t0 = Date.now();
     try {
       const r = await agentStream('agent/warmup', {}, (o) => showReceipt({ hash: o.hash || '' }, `시연 준비 · ${o.text}${o.sent && !o.done ? ' · 보냄' : o.done ? ' · 완료' : ''}`));
-      showReceipt({ hash: '' }, `시연 준비 끝(${((Date.now() - t0) / 1000).toFixed(0)}초) · WHSK ${Number(r.whsk).toFixed(4)} · USDT ${Number(r.usdt).toFixed(2)} · 이제 주문마다 거래 1번`);
+      const ready = r.buyReady && r.sellReady ? '이제 주문마다 거래 1번' : r.sellReady ? '매도는 거래 1번 · 매수는 USDT 만들기가 한 번 더 붙어요' : 'HSK가 모자라 일부만 준비했어요 · 충전 뒤 다시 눌러 주세요';
+      showReceipt({ hash: '' }, `시연 준비 끝(${((Date.now() - t0) / 1000).toFixed(0)}초) · WHSK ${Number(r.whsk).toFixed(4)} · USDT ${Number(r.usdt).toFixed(2)} · ${ready}`);
     } catch (e) { showReceipt({ hash: '' }, errorText(e)); }
     finally { busy = false; await loadAgent(); paint(); }
   });
-  // 카드가 오면 바로: 서버가 에이전트 지갑으로 단계마다 서명해 보낸다(결과는 캐릭터가 말한다)
-  async function agentRun(card) {
-    if (busy) return;
+  // 서버가 에이전트 지갑으로 단계마다 서명해 보낸다(결과는 캐릭터가 말한다). clicked = 사용자가 [에이전트로 보내기]를 직접 누름.
+  // 서버는 음성이 만든 카드 번호만 받고, 분명한 주문(card.auto)이 아니면 "응"이나 이 버튼이 있어야 보낸다(lib/hsk-cards.js)
+  let queued = null; // 앞 주문을 처리하는 동안 온 카드 한 장(끝나면 이어서)
+  async function agentRun(card, clicked = false) {
+    if (busy) {
+      queued = { card, clicked };
+      showReceipt({ hash: '' }, '앞 주문을 처리하는 중이에요 · 끝나면 이어서 보낼게요');
+      return;
+    }
     busy = true;
     paint();
     showReceipt({ hash: '' }, `에이전트 지갑이 처리 중이에요 · ${card.side === 'buy' ? '매수' : '매도'} ${card.amount} USDT(서명·전송 자동)`);
     // 시작 말은 캐릭터가 이미 했다("에이전트 지갑으로 바로 보낼게") — 결과만 말한다
     try {
       const t0 = Date.now();
-      const r = await agentStream('agent/order', { side: card.side, amount: String(card.amount), id: card.id, expiresAt: card.expiresAt },
+      const r = await agentStream('agent/order', { id: card.id, ...(clicked ? { confirm: true } : {}) },
         (o) => showReceipt({ hash: o.hash || '' }, `에이전트 · ${o.text}${o.sent && !o.done ? ' · 보냄' : o.done && o.step !== 'swap' ? ' · 완료' : ''}`));
-      r.seconds = (Date.now() - t0) / 1000;
+      const seconds = (Date.now() - t0) / 1000;
       if (order?.id === card.id) order = null;
-      const steps = (r.steps || []).filter((s) => s.done && s.step !== 'swap').length;
-      showReceipt({ hash: r.hash }, `${r.message}${steps ? ` · 준비 ${steps}단계도 자동으로` : ''} · ${r.seconds.toFixed(1)}초`);
-      tell({ kind: 'confirmed', decision: r.decision == null ? null : Number(r.decision), amount: Number(r.amount) || Number(card.amount) || null, hash: r.hash });
+      if (r.status === 'confirmed') {
+        const steps = (r.steps || []).filter((x) => x.done && x.step !== 'swap').length;
+        showReceipt({ hash: r.hash }, `${r.message}${steps ? ` · 준비 ${steps}단계도 자동으로` : ''} · ${seconds.toFixed(1)}초`);
+        tell({ kind: 'confirmed', decision: r.decision == null ? null : Number(r.decision), amount: Number(r.amount) || Number(card.amount) || null, hash: r.hash });
+      } else if (r.status === 'reverted') {
+        showReceipt({ hash: r.hash }, r.message || '테스트넷 거래가 취소됐어요. 토큰은 그대로예요.');
+        tell({ kind: 'reverted' });
+      } else {
+        showReceipt({ hash: r.hash || '' }, '보낸 거래를 아직 확인하지 못했어요. 잠시 뒤 잔고를 봐 주세요.');
+        tell({ kind: 'agent_failed' });
+      }
     } catch (e) {
       showReceipt({ hash: '' }, errorText(e));
+      if (order?.id === card.id && e?.hskCode !== 'expired') order = null; // 서버 장부에서 이미 꺼낸 카드는 다시 못 보낸다
       if (e?.hskCode === 'need_gas') tell({ kind: 'need_gas' });
       else if (['expired', 'need_policy'].includes(e?.hskCode)) tell({ kind: e.hskCode });
+      else tell({ kind: 'agent_failed' }); // 그 밖의 실패도 캐릭터가 알린다("주문 됐어?"에 앞 성공으로 답하지 않게)
     } finally {
       busy = false;
       await loadAgent();
       paint();
+      const next = queued;
+      queued = null;
+      if (next && agent?.on) agentRun(next.card, next.clicked);
     }
   }
   const balanceLine = find('hskBalance');
@@ -257,7 +281,7 @@ export function mountHskWallet(el, { onEvent = () => {}, onState = () => {} } = 
     approve.textContent = policy?.ready ? '전략 다시 승인' : '전략 승인';
     approve.disabled = busy || !policy || Number(policy.gas) <= 0;
     send.disabled = busy || !policy?.ready || Number(policy.gas) <= 0 || !order || order.expiresAt <= Date.now();
-    if (agent?.on) { send.disabled = true; send.textContent = busy ? '에이전트 실행 중' : '에이전트 자동 실행'; } else send.textContent = '지갑에서 주문 승인';
+    if (agent?.on) { send.disabled = busy || !order || order.expiresAt <= Date.now(); send.textContent = busy ? '에이전트 실행 중' : '에이전트로 보내기'; } else send.textContent = '지갑에서 주문 승인';
     if (order) find('hskOrderTitle').textContent = `WHSK ${config?.swap ? '' : '모의 '}${order.side === 'buy' ? '매수' : '매도'} · ${order.amount} USDT${config?.swap ? ' · HSKSwap 스왑' : ''}${order.expiresAt <= Date.now() ? ' · 만료' : ''}`;
     ticket.hidden = !order;
   }
@@ -482,7 +506,7 @@ export function mountHskWallet(el, { onEvent = () => {}, onState = () => {} } = 
     finally { busy = false; paint(); }
   });
   policyForm.addEventListener('submit', (e) => { e.preventDefault(); transact('policy'); });
-  send.addEventListener('click', () => transact('order'));
+  send.addEventListener('click', () => (agent?.on && order ? agentRun(order, true) : transact('order')));
   recheck.addEventListener('click', async () => {
     const item = visibleReceipt;
     if (!item || busy) return;
@@ -505,8 +529,21 @@ export function mountHskWallet(el, { onEvent = () => {}, onState = () => {} } = 
         if (order?.id === card.id && !busy) tell({ kind: 'expired' });
         paint();
       }, Math.max(0, order.expiresAt - Date.now()) + 100);
-      if (agent?.on) { paint(); agentRun(card); return; }
+      if (agent?.on) {
+        paint();
+        if (card.auto === true) agentRun(card);
+        else explain(`에이전트가 물어봤어요: ${card.side === 'buy' ? '매수' : '매도'} ${card.amount} USDT · "응"이라고 말하거나 [에이전트로 보내기]를 누르면 보내요`);
+        return;
+      }
       if (!owner) explain('주문이 준비됐어요. HSK 테스트넷 지갑을 연결해 주세요.');
+      paint();
+    },
+    // 에이전트 모드에서 되물은 카드를 "아니"로 접었다
+    cancelOrder(id) {
+      if (order?.id !== id) return;
+      clearTimeout(expiry);
+      order = null;
+      explain('주문 카드를 접었어요. 보내지 않았어요.');
       paint();
     },
     // 캐릭터가 말로 정한 목표 비중을 승인 칸에 채운다(승인은 사용자가 버튼과 지갑에서 한다)

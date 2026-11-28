@@ -242,3 +242,20 @@ test('영수증: 준비 거래로 실행 계약에 보낸 fund 매도도 받는�
   assert.equal((await make(sell).receipt({ address: OWNER, hash: `0x${'ab'.repeat(32)}`, action: 'setup' })).status, 'confirmed');
   await assert.rejects(make(buy).receipt({ address: OWNER, hash: `0x${'ab'.repeat(32)}`, action: 'setup' }), (e) => e.status === 409);
 });
+
+test('11-28 검수: 앞 주문과 같은 블록이라 InvalidQuote 면 다음 블록을 기다려 한 번 더 본다', async () => {
+  const client = fakeClient({ whsk: E18, allowW: E18 });
+  let n = 0;
+  const real = client.simulateContract;
+  client.simulateContract = async (o) => {
+    if (n++ === 0) throw Object.assign(new Error('revert'), { walk: (fn) => (fn({ data: { errorName: 'InvalidQuote' } }) ? { data: { errorName: 'InvalidQuote' } } : null) });
+    return real(o);
+  };
+  const waits = [];
+  const hsk = createHskTestnet({ client, now: () => NOW, sleep: async (ms) => { waits.push(ms); } });
+  assert.equal((await hsk.prepare(card('sell', '1'))).step, 'swap');
+  assert.deepEqual(waits, [2200]);
+  // 두 번째도 InvalidQuote 면 안내로
+  const always = fakeClient({ whsk: E18, allowW: E18, simulateError: 'InvalidQuote' });
+  await assert.rejects(createHskTestnet({ client: always, now: () => NOW, sleep: async () => {} }).prepare(card('sell', '1')), (e) => e.status === 409 && e.expose === true);
+});

@@ -16,7 +16,7 @@ test('readMessages keeps alternating turns that end with the visitor, and reject
 
 test('readWallet keeps numbers in range only', () => {
   assert.deepEqual(readWallet({ connected: true, approved: true, hsk: 0.1, whsk: 0.0184, usdt: 0.62, weight: 61.6, used: 1.04 }),
-    { connected: true, approved: true, hsk: 0.1, whsk: 0.0184, usdt: 0.62, weight: 61.6, used: 1.04 });
+    { connected: true, approved: true, hsk: 0.1, whsk: 0.0184, usdt: 0.62, weight: 61.6, used: 1.04, testPrice: null });
   const odd = readWallet({ connected: true, approved: 'yes', hsk: '1', weight: 140, used: -1 });
   assert.equal(odd.approved, false);
   assert.equal(odd.hsk, null);
@@ -82,4 +82,31 @@ test('readBrowserMarket keeps sane numbers only, and readMessages passes it thro
   assert.equal(readBrowserMarket({ price: 0.07, changeBps: 1e9 }).twap1h, null);
   const r = readMessages({ messages: [{ role: 'user', content: 'price?' }], market: { price: 0.08 } });
   assert.equal(r.market.dex.price, 0.08);
+});
+
+test('review 11-28: one client cannot use up the site-wide cap, IPv6 is counted per /64, client history is bounded', async () => {
+  const { visitorNet, readCard } = await import('../src/chat.js');
+  const rows = new Map();
+  const db = {
+    prepare: () => ({ bind: (...args) => ({ args, run: async () => ({}) }) }),
+    async batch(stmts) { return stmts.map(({ args: [day, k] }) => { const key = `${day}|${k}`; rows.set(key, (rows.get(key) || 0) + 1); return { results: [{ n: rows.get(key) }] }; }); },
+  };
+  const now = Date.UTC(2026, 10, 28);
+  for (let i = 0; i < 1100; i++) await countMessage(db, '203.0.113.9', { now });
+  const site = [...rows.entries()].find(([k]) => k.endsWith('|all'))[1];
+  assert.equal(site, LIMITS.perVisitor, 'refused requests never raise the site counter');
+  assert.equal((await countMessage(db, '198.51.100.7', { now })).ok, true, 'a fresh visitor still gets through');
+  // a whole IPv6 /64 is one visitor
+  assert.equal(visitorNet('2001:db8:1:2:aaaa:bbbb:cccc:dddd'), visitorNet('2001:db8:1:2::1'));
+  assert.notEqual(visitorNet('2001:db8:1:2::1'), visitorNet('2001:db8:1:3::1'));
+  assert.equal(visitorNet('203.0.113.9'), '203.0.113.9');
+  // forged history: assistant turns are cut and the total is bounded
+  const long = { messages: [...Array.from({ length: 10 }, (_, i) => ({ role: i % 2 ? 'assistant' : 'user', content: 'x'.repeat(i % 2 ? 5000 : 400) })), { role: 'user', content: 'price?' }] };
+  const total = readMessages(long).messages.reduce((a, m) => a + m.content.length, 0);
+  assert.ok(total <= LIMITS.historyChars + LIMITS.replyChars, String(total));
+  // the card the page filled is passed as numbers only, and the prompt tells the agent to confirm it
+  assert.deepEqual(readCard({ side: 'sell', amount: 0.53, portion: 'half' }), { side: 'sell', amount: 0.53, portion: 'half', defaulted: false });
+  assert.equal(readCard({ side: 'sell', amount: 'all' }), null);
+  assert.match(buildSystem({ card: readCard({ side: 'sell', amount: 0.53, portion: 'half' }) }), /ALREADY filled the order card.*sell 0\.53 USDT.*\[ORDER sell 0\.53\]/s);
+  assert.match(buildSystem({ wallet: readWallet({ connected: true, whsk: 0.02, usdt: 0, testPrice: 54 }) }), /0\.02 WHSK \(worth about 1\.08 USDT at the testnet pool price of 54 USDT per WHSK\)/);
 });

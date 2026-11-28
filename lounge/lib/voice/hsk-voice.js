@@ -187,7 +187,11 @@ export function hskIntent(text, { weak = true, unnamed = false } = {}) {
   // 주문: 방향 하나 · 수량 하나 · 시키는 말. 하나라도 걸리면 카드를 만들지 않고 말하는 법을 알려 준다(hsk_help)
   const asking = ASKING.test(t) || (/\?$/.test(t) && !REQUEST.test(t));
   if (strong && !other && (side === 'buy' || side === 'sell') && values.length <= 1 && !values.some(Number.isNaN)
-    && !NEGATED.test(t) && !asking && !PAST.test(t) && (values.length || !triedAmount(t))) return values.length ? { kind: 'hsk_order', side, amount: values[0] } : { kind: 'hsk_order', side, amount: HSK_DEFAULT_AMOUNT, defaulted: true };
+    && !NEGATED.test(t) && !asking && !PAST.test(t) && (values.length || !triedAmount(t) || portionOf(t, side))) {
+    if (values.length) return { kind: 'hsk_order', side, amount: values[0] };
+    const portion = portionOf(t, side);
+    return portion ? { kind: 'hsk_order', side, amount: null, portion } : { kind: 'hsk_order', side, amount: HSK_DEFAULT_AMOUNT, defaulted: true };
+  }
   if (STATUS.test(t)) return { kind: 'hsk_status' };
   if (side || values.length || ORDER_WORD.test(rest)) return { kind: 'hsk_help' };
   // "HSK 테스트넷 전략 보여 줘", "테스트넷 목표 비중 40퍼센트야?": 바꾸라는 말이 아니면 지금 값을 읽어 준다("바꾸지 마"는 그냥 대화다)
@@ -204,13 +208,28 @@ function namedOrder(t) {
   const asking = ASKING.test(t) || (/\?$/.test(t) && !REQUEST.test(t));
   if (asking || NEGATED.test(t) || PAST.test(t)) return null;
   if (values.length === 1 && !Number.isNaN(values[0])) return { kind: 'hsk_order', side: buy ? 'buy' : 'sell', amount: values[0] };
+  const portion = !values.length ? portionOf(t, buy ? 'buy' : 'sell') : null;
+  if (portion) return { kind: 'hsk_order', side: buy ? 'buy' : 'sell', amount: null, portion };
   if (!values.length && !triedAmount(t)) return { kind: 'hsk_order', side: buy ? 'buy' : 'sell', amount: HSK_DEFAULT_AMOUNT, defaulted: true };
   return { kind: 'hsk_help' };
 }
 
 // 11-28: HSK 지갑을 연결해 두었거나 방금 HSK 얘기를 하던 중(weak)에는 이름 없이 "1 테더 매수해 줘"·"매수 카드 띄워 줘"도 테스트넷 주문이다.
 // 테더 수량이나 '카드'라는 말이 있을 때만 받는다 — "그거 사 줘"(연습 계좌 추천 따라가기)는 건드리지 않는다
-const BARE_SIDE = /^(?:(?:음|어|응|그럼|이제|좋아|자|그래|오케이)\s*)*(?:매수|매도|사|팔|살|팔아)(?:\s*(?:해|해\s*줘|해\s*주세요|할게|할래|하자|할\s*거야|줘|주세요|자|래|게|거야|거예요))?$/;
+// 11-28 사용자 "매도까지 가능하게": 수량 대신 '얼마만큼'을 말한 매매. 금액은 런타임이 지갑 잔고·직전 주문으로 정한다(lib/voice/runtime.js)
+//   all  "전부·다·모두·전량 팔아"(매도 = WHSK 전부, 매수 = USDT 전부) · half "절반·반만 팔아"
+//   last "방금 산 거·그거·다시 팔아"(매도) · "다시·한 번 더 사"(매수) — 직전 체결 금액. "그거 사 줘"는 연습 계좌 추천 따라가기라 매수에는 안 받는다
+const PORTION_ALL = /전부|전량|모두|몽땅|올인|(?<![가-힣])다(?=\s*(?:팔|매도|사|매수|판매|구매))|(?:all|everything)(?![a-z])/i;
+const PORTION_HALF = /절반|반만|(?<![가-힣])반(?=\s*(?:팔|매도|사|매수))|half(?![a-z])/i;
+const PORTION_LAST_SELL = /방금|아까|산\s*(?:거|것|만큼)|그거|그것|이거|다시|한\s*번\s*더|(?<![가-힣])또(?![가-힣])/;
+const PORTION_LAST_BUY = /다시|한\s*번\s*더|(?<![가-힣])또(?![가-힣])/;
+export function portionOf(t, side) {
+  if (PORTION_HALF.test(t)) return 'half';
+  if (PORTION_ALL.test(t)) return 'all';
+  if ((side === 'sell' ? PORTION_LAST_SELL : PORTION_LAST_BUY).test(t)) return 'last';
+  return null;
+}
+const BARE_SIDE = /^(?:(?:음|어|응|그럼|이제|좋아|자|그래|오케이)\s*)*(?:매수|매도|판매|구매|사|팔|살|팔아)(?:\s*(?:해|해\s*줘|해\s*주세요|할게|할래|하자|할\s*거야|줘|주세요|자|래|게|거야|거예요))?$/;
 function unnamedOrder(t) {
   if (MAINNET.test(t) || ELSEWHERE.test(t) || OTHER_COIN.test(t)) return null;
   const { values, rest } = amountsOf(t);
@@ -219,10 +238,12 @@ function unnamedOrder(t) {
   const card = /카드|(?<![a-z])card(?![a-z])/i.test(rest);
   // "매수", "음, 살 거야", "팔아 줘"처럼 방향만 짧게 말한 것도(HSK 얘기 중이니까) 1 테더 카드
   const bare = BARE_SIDE.test(t.replace(/[.!~…,]+/g, ' ').replace(/\s+/g, ' ').trim());
-  if (!values.length && !card && !bare) return null;
+  const portion = !values.length ? portionOf(t, buy ? 'buy' : 'sell') : null;
+  if (!values.length && !card && !bare && !portion) return null;
   const asking = ASKING.test(t) || (/\?$/.test(t) && !REQUEST.test(t));
   if (asking || NEGATED.test(t) || PAST.test(t)) return null;
   if (values.length === 1 && !Number.isNaN(values[0])) return { kind: 'hsk_order', side: buy ? 'buy' : 'sell', amount: values[0] };
+  if (portion) return { kind: 'hsk_order', side: buy ? 'buy' : 'sell', amount: null, portion };
   if (!values.length && !triedAmount(t)) return { kind: 'hsk_order', side: buy ? 'buy' : 'sell', amount: HSK_DEFAULT_AMOUNT, defaulted: true };
   return { kind: 'hsk_help' };
 }

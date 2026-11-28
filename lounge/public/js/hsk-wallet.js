@@ -30,12 +30,12 @@ export function mountHskWallet(el, { onEvent = () => {}, onState = () => {} } = 
     try {
       if (agent?.on) {
         const n = (v) => (v == null ? null : Number(v));
-        onState({ owner: true, agent: true, ready: true, gas: n(agent.gas), target: n(agent.target), turnover: n(agent.turnover), hourChangeBps: Number(agent.hourChangeBps) || 0, whsk: n(agent.whsk), usdt: n(agent.usdt) });
+        onState({ owner: true, agent: true, ready: true, gas: n(agent.gas), target: n(agent.target), turnover: n(agent.turnover), hourChangeBps: Number(agent.hourChangeBps) || 0, whsk: n(agent.whsk), usdt: n(agent.usdt), price: n(agent.price) });
         return;
       }
       onState({ owner: !!owner, ready: !!policy?.ready, gas: policy ? Number(policy.gas) : null, target: policy ? Number(policy.target) : null,
         turnover: policy ? Number(policy.turnover) : null, hourChangeBps: policy ? Number(policy.hourChangeBps) || 0 : 0,
-        whsk: policy?.whsk != null ? Number(policy.whsk) : null, usdt: policy?.usdt != null ? Number(policy.usdt) : null });
+        whsk: policy?.whsk != null ? Number(policy.whsk) : null, usdt: policy?.usdt != null ? Number(policy.usdt) : null, price: policy?.price != null ? Number(policy.price) : null });
     } catch { /* 위와 같다 */ }
   };
   el.innerHTML = `

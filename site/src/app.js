@@ -350,7 +350,20 @@ function resultText(receipt, sideN) {
 const history = [];
 let chatting = false;
 
+let lastAmount = null; // the last order amount on this page, for "sell what I just bought"
+function sized(intent) {
+  if (!intent.portion) return intent;
+  let amount = 1;
+  let defaulted = true;
+  if (intent.portion === 'last') { if (lastAmount) { amount = lastAmount; defaulted = false; } } else if (snap) {
+    const base = intent.side === 'sell' ? Number(formatUnits(snap.whsk, 18)) * snap.price : (usdtDec == null ? 0 : Number(formatUnits(snap.usdt, usdtDec)));
+    const raw = Math.floor(base * (intent.portion === 'half' ? 0.5 : 1) * 0.99 * 100) / 100; // 1% room for price moves
+    if (raw >= 0.01) { amount = Math.min(raw, 5); defaulted = false; }
+  }
+  return { ...intent, amount, defaulted };
+}
 function fillCard({ side, amount, defaulted = false }) {
+  lastAmount = amount;
   document.querySelector(`input[name=side][value=${side}]`).checked = true;
   $('amount').value = String(amount);
   $('cmdNote').textContent = `Order card: ${side} ${amount} USDT of WHSK${defaulted ? ' (no amount given, so 1 USDT)' : ''}. Check it, then press Sign & send.`;
@@ -391,7 +404,7 @@ async function talk(text) {
   bubble(text, 'user');
   history.push({ role: 'user', content: text });
   const local = hskIntent(text, { unnamed: true });
-  if (local?.kind === 'hsk_order') fillCard(local);
+  if (local?.kind === 'hsk_order') fillCard(sized(local));
   const out = bubble('…', 'agent');
   let reply = '';
   try {

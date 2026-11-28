@@ -2,6 +2,12 @@
 
 HSK Chain Horizon Hackathon · Seoul. Deadline 2026-12-03 13:00 KST, Demo Day 2026-12-05.
 
+## Links
+
+- **Demo (HSK testnet, runs in the browser, no account):** https://tap-lounge-hsk.pokkilab.workers.dev
+- **Code:** https://github.com/ang562112/tap-lounge-hsk
+- **Video (3 minutes):** to be added
+
 ## One line
 
 A voice-first trading agent for HSK Chain: it watches the HSKSwap market on-chain, spots spreads against centralized exchanges, and executes owner-approved orders inside an on-chain risk policy.

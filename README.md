@@ -4,7 +4,9 @@ HSK Chain Horizon Hackathon · Seoul — Track 1, AI Agent Trading.
 
 TAP Lounge is a voice-first trading lounge. Its characters read the HSKSwap market on-chain, explain it, and turn "HSK 0.5 USDT 매수해 줘" ("buy 0.5 USDT of HSK") into an order card. The user signs that order in their own wallet. An on-chain policy then decides whether it may run, and our executor swaps it on HSKSwap.
 
-By default the AI never signs and never holds keys: the user signs every order. The lounge also has an optional agent mode for testnet (see `lounge/lib/hsk-agent.js`), where a testnet-only key held by the lounge server signs inside the same on-chain limits.
+By default the AI never signs and never holds keys: the user signs every order. Two optional testnet-only modes let Takaki trade with no clicks, inside the same on-chain limits:
+- **Takaki mode on the demo site** (`site/src/agent.js`). "Let Takaki trade" makes a testnet wallet in the visitor's browser; its key is stored in that browser only (localStorage), and "Forget this wallet" deletes it. A clear chat order (side and amount) is signed and sent at once; anything unclear waits for "go". It signs only on chain 133, only for the demo's four contracts (strategy, executor, WHSK, USDT), at most 12 orders in 10 minutes. On her first order she approves the strategy limits herself.
+- **Agent wallet in the lounge** (`lounge/lib/hsk-agent.js`): a testnet-only key held by the lounge server, with stop switches checked before every transaction.
 
 - **Live demo (testnet, runs in the browser, hosted by Takaki, the lounge's chat character):** https://tap-lounge-hsk.pokkilab.workers.dev
 - **Submission write-up:** [docs/hackathon.md](docs/hackathon.md)
@@ -45,6 +47,7 @@ HSKSwap SwapRouter02 (WHSK/USDT 0.3%) ──► output straight back to the user
 Real HSKSwap swaps through executor v4 on testnet:
 - [Sell](https://testnet-explorer.hskchain.net/tx/0x317e5b8ef76791fbc97922b28e14403f3862131da2388b9d93ffa2c0a1315249): 0.01 WHSK → 0.5407 USDT.
 - [Buy](https://testnet-explorer.hskchain.net/tx/0x5d980eee8a1b861bd2d2cffb3db638abe26dd8c498d1d7f9f7550fc2e567ce2d): 0.5 USDT → 0.0092 WHSK.
+- [Takaki mode, no clicks](https://testnet-explorer.hskchain.net/tx/0x36a6c9a5d454cee9761daa2667c0e07685eaa00469abb335eeec65a0ac6856f3): a chat order written in Korean (meaning "sell 0.2 USDT of HSK") on the live demo → 0.003688 WHSK → 0.1994 USDT.
 
 Every deployment, with its transactions, is recorded in the `*-deployment.json` files.
 
@@ -60,7 +63,7 @@ Earlier versions are kept for the record:
 | `test/` | Contract tests on a local Anvil node with mock tokens, pool, router and oracle, plus fork tests against HSK mainnet and testnet |
 | `scripts/` | In-memory solc build, testnet deploy scripts, a local signing page for the owner's mainnet deploy (`npm run sign:mainnet-live`), and explorer source verification |
 | `lounge/` | Agent-side code from the TAP Lounge app (see below) |
-| `site/` | The browser demo on Cloudflare Workers. Static page plus one Worker route, `POST /api/chat`: Takaki, the lounge's host character (Claude Haiku via DGrid), answers from the HSKSwap snapshot the visitor's browser read from HSK mainnet (validated as numbers; HSK RPCs refuse Worker requests) plus exchange quotes the Worker fetches, and can propose an order card. Chat text and token balances (never the address) reach the Worker and the LLM gateway. Daily caps per visitor in D1; IPs are never stored, only a salted daily hash. Takaki's art (`site/public/img/takaki/`) is served by the demo only and is not in this repository or under its license |
+| `site/` | The browser demo on Cloudflare Workers. Static page plus one Worker route, `POST /api/chat`: Takaki, the lounge's host character (Claude Haiku via DGrid), answers from the HSKSwap snapshot the visitor's browser read from HSK mainnet (validated as numbers; HSK RPCs refuse Worker requests) plus exchange quotes the Worker fetches, and can propose an order card. Chat text and token balances (never the address) reach the Worker and the LLM gateway. Daily caps per visitor in D1; IPs are never stored, only a salted daily hash. `site/src/agent.js` is Takaki mode (the in-browser testnet wallet) and `site/src/face.js` reads her expression tags. Takaki's art (`site/public/img/takaki/`) is served by the demo only and is not in this repository or under its license |
 
 ### `lounge/`
 

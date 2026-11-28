@@ -16,7 +16,7 @@ test('readMessages keeps alternating turns that end with the visitor, and reject
 
 test('readWallet keeps numbers in range only', () => {
   assert.deepEqual(readWallet({ connected: true, approved: true, hsk: 0.1, whsk: 0.0184, usdt: 0.62, weight: 61.6, used: 1.04 }),
-    { connected: true, approved: true, hsk: 0.1, whsk: 0.0184, usdt: 0.62, weight: 61.6, used: 1.04, testPrice: null });
+    { connected: true, takaki: false, approved: true, hsk: 0.1, whsk: 0.0184, usdt: 0.62, weight: 61.6, used: 1.04, testPrice: null });
   const odd = readWallet({ connected: true, approved: 'yes', hsk: '1', weight: 140, used: -1 });
   assert.equal(odd.approved, false);
   assert.equal(odd.hsk, null);
@@ -105,7 +105,7 @@ test('review 11-28: one client cannot use up the site-wide cap, IPv6 is counted 
   const total = readMessages(long).messages.reduce((a, m) => a + m.content.length, 0);
   assert.ok(total <= LIMITS.historyChars + LIMITS.replyChars, String(total));
   // the card the page filled is passed as numbers only, and the prompt tells the agent to confirm it
-  assert.deepEqual(readCard({ side: 'sell', amount: 0.53, portion: 'half' }), { side: 'sell', amount: 0.53, portion: 'half', defaulted: false });
+  assert.deepEqual(readCard({ side: 'sell', amount: 0.53, portion: 'half' }), { side: 'sell', amount: 0.53, portion: 'half', defaulted: false, auto: false });
   assert.equal(readCard({ side: 'sell', amount: 'all' }), null);
   assert.match(buildSystem({ card: readCard({ side: 'sell', amount: 0.53, portion: 'half' }) }), /ALREADY filled the order card.*sell 0\.53 USDT.*\[ORDER sell 0\.53\]/s);
   assert.match(buildSystem({ wallet: readWallet({ connected: true, whsk: 0.02, usdt: 0, testPrice: 54 }) }), /0\.02 WHSK \(worth about 1\.08 USDT at the testnet pool price of 54 USDT per WHSK\)/);

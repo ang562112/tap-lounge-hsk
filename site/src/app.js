@@ -1,5 +1,6 @@
-// TAP Lounge × HSK Chain — browser demo. No server, no keys: it reads HSK Chain directly and the user's own
-// wallet signs every transaction. Same order rules as the lounge (lounge/lib/hsk-testnet.js), ported to the browser.
+// TAP Lounge × HSK Chain — browser demo. No server keys: it reads HSK Chain directly, and either the visitor's own
+// wallet signs every step, or Takaki's testnet-only wallet made in this browser does (src/agent.js). Same order rules
+// as the lounge (lounge/lib/hsk-testnet.js), ported to the browser.
 import {
   createPublicClient, decodeEventLog, defineChain, encodeFunctionData, formatUnits, http, parseAbi, parseUnits, toHex,
 } from 'viem';
@@ -8,6 +9,7 @@ import dep from '../../lounge/lib/hsk-testnet-deployment.json';
 import { hskIntent } from '../../lounge/lib/voice/hsk-voice.js';
 import { createHskMarket } from '../../lounge/lib/hsk-market.js';
 import { FACES, readFace } from './face.js';
+import { MODE_SLOT, createTakakiWallet, safeStorage, sayGo, sayNo } from './agent.js';
 
 const TESTNET = defineChain({
   id: 133, name: 'HashKey Chain Testnet', nativeCurrency: { name: 'HSK', symbol: 'HSK', decimals: 18 },
@@ -48,15 +50,45 @@ const $ = (id) => document.getElementById(id);
 const fmt = (v, d = 4) => (Number.isFinite(v) ? v.toLocaleString('en-US', { maximumFractionDigits: d }) : '—');
 
 // ---------- state ----------
-let owner = null;
+let owner = null; // the address that trades: the visitor's wallet, or Takaki's wallet in Takaki mode
+let walletAddr = null; // the visitor's browser wallet (MetaMask etc.), when connected
 let usdtDec = null;
-let snap = null; // last wallet read
+let snap = null; // last read of the trading address
 let busy = false;
+
+const store = safeStorage();
+const takaki = createTakakiWallet({ chain: TESTNET, rpc: TESTNET.rpcUrls.default.http[0], allowed: [dep.studio, dep.executor, dep.whsk, dep.usdt], storage: store });
+let mode = store.get(MODE_SLOT) === 'takaki' && takaki.address ? 'takaki' : 'wallet';
+if (mode === 'takaki') owner = takaki.address;
+let waitingCard = false; // in Takaki mode: a card she proposed, waiting for "go"
 
 function setBusy(on) {
   busy = on;
-  for (const id of ['connectBtn', 'approveBtn', 'previewBtn', 'sendBtn', 'cmdBtn']) { const el = $(id); if (el) el.disabled = on || (!['connectBtn', 'cmdBtn'].includes(id) && !owner); }
-  if (!on && snap) $('sendBtn').disabled = !snap.ready;
+  for (const id of ['connectBtn', 'approveBtn', 'previewBtn', 'sendBtn', 'cmdBtn', 'agentBtn', 'useWallet', 'forgetAgent', 'fundAgent']) {
+    const el = $(id);
+    if (el) el.disabled = on || (!['connectBtn', 'cmdBtn', 'agentBtn', 'useWallet', 'forgetAgent', 'fundAgent'].includes(id) && !owner);
+  }
+  // Takaki approves the strategy herself on her first order; the visitor's wallet must approve first
+  if (!on && snap && mode === 'wallet') $('sendBtn').disabled = !snap.ready;
+}
+
+const short = (a) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+function paintMode() {
+  const t = mode === 'takaki';
+  $('agentBox').hidden = !t;
+  $('agentBtn').classList.toggle('on', t);
+  $('agentBtn').setAttribute('aria-pressed', String(t));
+  $('agentBtn').textContent = t ? 'Takaki is trading ✓' : 'Let Takaki trade';
+  $('signerTag').textContent = t ? 'Takaki signs' : 'your wallet signs';
+  $('sendBtn').textContent = t ? 'Send · Takaki signs' : 'Sign & send';
+  $('approveNote').hidden = !t;
+  $('cmdNote').textContent = t
+    ? 'Takaki reads HSKSwap and sends clear orders from her testnet wallet. Anything unclear waits for your "go".'
+    : 'Takaki reads HSKSwap and fills the order card. You still check it and sign.';
+  $('agentAddr').textContent = t && takaki.address ? takaki.address : '';
+  $('fundAgent').hidden = !(t && window.ethereum?.request);
+  $('connectBtn').textContent = walletAddr ? short(walletAddr) : 'Connect wallet';
+  $('connectBtn').className = t ? 'btn btn-sm' : 'cta cta-sm';
 }
 
 function log(text, kind = '') {
@@ -76,7 +108,8 @@ function linkTx(li, hash) {
 }
 
 // ---------- wallet ----------
-async function ensureChain() {
+async function ensureChain({ force = false } = {}) {
+  if (mode === 'takaki' && !force) return; // Takaki's wallet is fixed to HSK testnet
   const eth = window.ethereum;
   if (await eth.request({ method: 'eth_chainId' }) === CHAIN_HEX) return;
   try { await eth.request({ method: 'wallet_switchEthereumChain', params: [{ chainId: CHAIN_HEX }] }); }
@@ -92,20 +125,100 @@ async function connect() {
   setBusy(true);
   try {
     // Already connected: the address button asks the wallet to log in again (account picker / unlock)
-    if (owner) {
+    if (walletAddr && mode === 'wallet') {
       try { await window.ethereum.request({ method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }] }); }
       catch (e) { if (Number(e?.code) === 4001) throw e; }
     }
+    // Connecting the visitor's own wallet means they sign again
+    mode = 'wallet';
+    store.set(MODE_SLOT, 'wallet');
+    waitingCard = false;
     const [address] = await window.ethereum.request({ method: 'eth_requestAccounts' });
     await ensureChain();
-    owner = address.toLowerCase();
-    window.ethereum.on?.('accountsChanged', ([a]) => { owner = a ? a.toLowerCase() : null; refresh(); });
-    window.ethereum.on?.('chainChanged', () => refresh());
+    walletAddr = address.toLowerCase();
+    owner = walletAddr;
+    snap = null;
+    watchWallet();
+    paintMode();
     await refresh();
     setFace('happy');
   } catch (e) {
     $('walletLine').textContent = errorText(e);
   } finally { setBusy(false); }
+}
+
+let watching = false;
+function watchWallet() {
+  if (watching) return;
+  watching = true;
+  window.ethereum.on?.('accountsChanged', ([a]) => {
+    walletAddr = a ? a.toLowerCase() : null;
+    if (mode === 'wallet') { owner = walletAddr; snap = null; }
+    paintMode();
+    refresh();
+  });
+  window.ethereum.on?.('chainChanged', () => { if (mode === 'wallet') refresh(); });
+}
+
+// ---------- Takaki's wallet ----------
+function useTakaki() {
+  if (busy) return;
+  const fresh = !takaki.address;
+  takaki.create();
+  mode = 'takaki';
+  store.set(MODE_SLOT, 'takaki');
+  owner = takaki.address;
+  snap = null;
+  waitingCard = false;
+  paintMode();
+  setBusy(false);
+  refresh();
+  if (fresh) {
+    takakiSays(ko()
+      ? '내 테스트넷 지갑 만들었어. 파우셋에서 이 주소로 HSK 받아 오면 말로 바로 주문할게, 팝업 없이.'
+      : "Made my own testnet wallet. Get it some test HSK from the faucet and I'll run your orders straight from chat, no pop-ups.", 'happy');
+  } else setFace('happy');
+}
+function useWallet() {
+  if (busy) return;
+  mode = 'wallet';
+  store.set(MODE_SLOT, 'wallet');
+  owner = walletAddr;
+  snap = null;
+  waitingCard = false;
+  paintMode();
+  setBusy(false);
+  refresh();
+}
+function forgetTakaki() {
+  if (busy || !takaki.address) return;
+  if (!window.confirm("Forget Takaki's testnet wallet? Its test tokens stay on-chain, but this page loses the key for good.")) return;
+  takaki.forget();
+  useWallet();
+}
+async function copyTakaki() {
+  try { await navigator.clipboard.writeText(takaki.address); $('copyAgent').textContent = 'Copied'; }
+  catch { $('copyAgent').textContent = 'Select it'; }
+  setTimeout(() => { $('copyAgent').textContent = 'Copy'; }, 1600);
+}
+// Optional: send Takaki's wallet a little test HSK from the visitor's own wallet (they sign it)
+async function fundTakaki() {
+  if (!window.ethereum?.request || !takaki.address || busy) return;
+  setBusy(true);
+  $('steps').innerHTML = '';
+  try {
+    const [a] = await window.ethereum.request({ method: 'eth_requestAccounts' });
+    walletAddr = a.toLowerCase();
+    watchWallet();
+    await ensureChain({ force: true });
+    const li = log("Send 0.02 test HSK to Takaki's wallet · sign in your wallet");
+    const hash = await window.ethereum.request({ method: 'eth_sendTransaction', params: [{ from: a, to: takaki.address, value: toHex(20_000_000_000_000_000n), chainId: CHAIN_HEX }] });
+    const receipt = await client.waitForTransactionReceipt({ hash, timeout: 120_000 });
+    li.textContent = receipt.status === 'success' ? "Sent 0.02 test HSK to Takaki's wallet" : 'The transfer failed on-chain';
+    li.className = receipt.status === 'success' ? 'ok' : 'bad';
+    linkTx(li, hash);
+  } catch (e) { log(errorText(e), 'bad'); }
+  finally { setBusy(false); paintMode(); await refresh(); }
 }
 
 let flowOwner = null; // the account a signing flow started with
@@ -128,6 +241,11 @@ async function authorize() {
   return picked;
 }
 async function send(tx) {
+  if (mode === 'takaki') {
+    const hash = await takaki.send(tx);
+    const receipt = await client.waitForTransactionReceipt({ hash, timeout: 120_000 });
+    return { hash, receipt };
+  }
   await sameWallet();
   let from = await authorize();
   let hash;
@@ -153,6 +271,7 @@ function errorText(e) {
 // ---------- reads ----------
 async function refresh() {
   if (!owner) { $('walletLine').textContent = 'Not connected.'; return; }
+  const reading = owner;
   try {
     usdtDec ??= Number(await read(dep.usdt, tokenAbi, 'decimals'));
     const [[policy, portfolio], hsk, whsk, usdt, quote] = await Promise.all([
@@ -160,6 +279,7 @@ async function refresh() {
       read(dep.whsk, tokenAbi, 'balanceOf', [owner]), read(dep.usdt, tokenAbi, 'balanceOf', [owner]),
       read(dep.executor, executorAbi, 'previewQuote'),
     ]);
+    if (reading !== owner) return; // the trading address changed while this read was out
     const ready = policy.active && same(policy.agent, dep.executor) && same(policy.reporter, dep.reporter);
     const price = Number(quote.dexPrice) / 1e6;
     const wv = Number(formatUnits(whsk, 18)) * price;
@@ -168,7 +288,7 @@ async function refresh() {
     snap = { policy, ready, turnover: portfolio.turnover, hsk, whsk, usdt, price, weight };
     $('walletLine').innerHTML = '';
     const parts = [
-      `${owner.slice(0, 6)}…${owner.slice(-4)}`,
+      mode === 'takaki' ? `Takaki's wallet ${short(owner)}` : short(owner),
       `HSK ${fmt(Number(formatUnits(hsk, 18)))}`,
       `WHSK ${fmt(Number(formatUnits(whsk, 18)), 5)}`,
       `USDT ${fmt(uv, 3)}`,
@@ -176,9 +296,9 @@ async function refresh() {
       ready ? `used ${formatUnits(portfolio.turnover, 6)} / 20 USDT` : 'strategy not approved yet',
     ];
     $('walletLine').textContent = parts.join(' · ');
-    $('connectBtn').textContent = `${owner.slice(0, 6)}…${owner.slice(-4)}`;
-    $('connectBtn').title = 'Press to log in to your wallet again (pick the account again)';
-    $('faucet').hidden = hsk > 0n;
+    $('connectBtn').title = walletAddr ? 'Press to log in to your wallet again (pick the account again)' : '';
+    $('faucet').hidden = mode === 'takaki' || hsk > 0n;
+    $('agentEmpty').hidden = mode !== 'takaki' || hsk >= GAS_RESERVE;
     $('approveBtn').textContent = ready ? 'Approve again' : 'Approve the strategy';
     $('policyState').textContent = ready ? `Approved · version ${policy.version} · reference target ${policy.targetBps / 100}%` : 'Not approved yet';
     $('testPrice').textContent = `Testnet pool price ${fmt(price, 2)} USDT per WHSK (arbitrary test liquidity, not the real price)`;
@@ -188,21 +308,30 @@ async function refresh() {
 }
 
 // ---------- strategy approval ----------
-async function approvePolicy() {
+async function signPolicy() {
   const target = Math.round(Number($('target').value));
-  if (!Number.isInteger(target) || target < 5 || target > 95) { log('The reference target must be a whole number from 5 to 95.', 'bad'); return; }
+  if (!Number.isInteger(target) || target < 5 || target > 95) throw new Error('The reference target must be a whole number from 5 to 95.');
+  const li = log(mode === 'takaki' ? 'Takaki approves the strategy limits on-chain' : 'Approve the strategy · sign in your wallet');
+  const { hash, receipt } = await send({ to: dep.studio, value: '0x0', data: encodeFunctionData({ abi: policyAbi, functionName: 'approve', args: [dep.executor, dep.reporter, target * 100, ORDER_CAP, CRASH_BPS] }) });
+  li.textContent = receipt.status === 'success' ? 'Strategy approved on-chain' : 'The approval failed on-chain';
+  li.className = receipt.status === 'success' ? 'ok' : 'bad';
+  linkTx(li, hash);
+  if (receipt.status !== 'success') throw new Error('The strategy approval failed on-chain.');
+}
+async function approvePolicy() {
+  if (busy) return;
   setBusy(true);
   $('steps').innerHTML = '';
   try {
     await ensureChain();
-    const li = log('Approve the strategy · sign in your wallet');
-    const { hash, receipt } = await send({ to: dep.studio, value: '0x0', data: encodeFunctionData({ abi: policyAbi, functionName: 'approve', args: [dep.executor, dep.reporter, target * 100, ORDER_CAP, CRASH_BPS] }) });
-    li.textContent = receipt.status === 'success' ? 'Strategy approved on-chain' : 'The approval failed on-chain';
-    li.className = receipt.status === 'success' ? 'ok' : 'bad';
-    linkTx(li, hash);
-    if (receipt.status === 'success') takakiSays(ko() ? '승인 끝! 이제 주문 넣어 봐.' : "Approved! You're set, give me an order.", 'encourage');
+    if (mode === 'takaki') await needGas();
+    await signPolicy();
+    takakiSays(ko() ? '승인 끝! 이제 주문 넣어 봐.' : "Approved! You're set, give me an order.", 'encourage');
   } catch (e) { log(errorText(e), 'bad'); reactError(e); }
   finally { setBusy(false); await refresh(); }
+}
+async function needGas() {
+  if ((await client.getBalance({ address: owner })) < GAS_RESERVE) throw new Error("Takaki's wallet needs test HSK for gas first. Copy its address into the faucet.");
 }
 
 // ---------- orders ----------
@@ -240,7 +369,10 @@ async function preview() {
 }
 
 async function placeOrder() {
-  if (!snap?.ready) { log('Approve the strategy first.', 'bad'); return; }
+  if (busy) return;
+  waitingCard = false;
+  if (!owner) { log('Connect your wallet, or let Takaki trade with her testnet wallet.', 'bad'); return; }
+  if (mode === 'wallet' && !snap?.ready) { log('Approve the strategy first.', 'bad'); return; }
   setBusy(true);
   $('steps').innerHTML = '';
   setFace('explaining', { rest: 0 });
@@ -248,6 +380,16 @@ async function placeOrder() {
     await ensureChain();
     flowOwner = owner;
     const o = orderInput();
+    if (mode === 'takaki') {
+      takaki.startOrder();
+      await needGas();
+      // Her first order: she approves the same strategy limits on-chain herself
+      if (!snap?.ready) {
+        await signPolicy();
+        await refresh();
+        if (!snap?.ready) throw new Error("The strategy approval hasn't shown up on-chain yet. Try again in a moment.");
+      }
+    }
     const newDeadline = () => BigInt(Math.floor(Date.now() / 1000) + 300); // each signed order gets its own 5 minutes
     const deadline = newDeadline();
     const orderId = toHex(crypto.getRandomValues(new Uint8Array(32)));
@@ -289,12 +431,18 @@ async function placeOrder() {
     const li = log(held ? `The contract will hold this order (${DECISIONS[p.decision]}). Sign to record the hold on-chain; no token moves.` : 'Swap on HSKSwap · sign in your wallet');
     const { hash, receipt } = await send({ to: dep.executor, value: '0x0', gas: SWAP_GAS, data: encodeFunctionData({ abi: executorAbi, functionName: 'swapOrder', args }) });
     if (receipt.status !== 'success') throw new Error('The order transaction failed on-chain. Your tokens did not move.');
-    li.textContent = resultText(receipt, o.sideN);
-    li.className = /^(Bought|Sold) on HSKSwap/.test(li.textContent) ? 'ok' : 'warn'; // what the chain did, not what we expected
+    const result = resultText(receipt, o.sideN);
+    li.textContent = result;
+    li.className = /^(Bought|Sold) on HSKSwap/.test(result) ? 'ok' : 'warn'; // what the chain did, not what we expected
     linkTx(li, hash);
-    reactResult(li.textContent);
+    reactResult(result);
   } catch (e) { log(errorText(e), 'bad'); reactError(e); }
-  finally { flowOwner = null; setBusy(false); await refresh(); }
+  finally {
+    flowOwner = null;
+    setBusy(false);
+    await refresh();
+    setTimeout(refresh, 2500); // the RPC can answer from a block before the swap; read once more
+  }
 }
 
 // The contract needs each of a wallet's orders to carry a later quote time than the one before. Right after another
@@ -436,6 +584,8 @@ function reactResult(text) {
 }
 function reactError(e) {
   if (Number(e?.code) === 4001) { takakiSays(ko() ? '알겠어, 취소했어. 아무것도 안 보냈어.' : 'Okay, cancelled. Nothing was sent.', 'understood'); return; }
+  // In Takaki mode the visitor is watching the chat, not a wallet pop-up: say what stopped it
+  if (mode === 'takaki') { const why = errorText(e).slice(0, 180); takakiSays(ko() ? `어, 안 됐어. ${why}` : `Hmm, that didn't go through. ${why}`, 'apology'); return; }
   setFace('apology');
 }
 
@@ -457,11 +607,11 @@ function sized(intent) {
   }
   return { ...intent, amount, defaulted };
 }
-function fillCard({ side, amount, defaulted = false }) {
+function fillCard({ side, amount, defaulted = false }, { auto = false } = {}) {
   lastAmount = amount;
   document.querySelector(`input[name=side][value=${side}]`).checked = true;
   $('amount').value = String(amount);
-  $('cmdNote').textContent = `Order card: ${side} ${amount} USDT of WHSK${defaulted ? ' (no amount given, so 1 USDT)' : ''}. Check it, then press Sign & send.`;
+  $('cmdNote').textContent = `Order card: ${side} ${amount} USDT of WHSK${defaulted ? ' (no amount given, so 1 USDT)' : ''}. ${mode === 'takaki' ? (auto ? 'Takaki is sending it.' : 'Say "go" and Takaki sends it.') : 'Check it, then press Sign & send.'}`;
 }
 
 function orderTag(text) {
@@ -487,13 +637,26 @@ function walletSnapshot() {
     connected: true, approved: snap.ready,
     hsk: Number(formatUnits(snap.hsk, 18)), whsk: Number(formatUnits(snap.whsk, 18)), usdt: usdtDec == null ? null : Number(formatUnits(snap.usdt, usdtDec)),
     weight: snap.weight == null ? null : Math.round(snap.weight * 10) / 10, used: Number(formatUnits(snap.turnover, 6)),
-    testPrice: snap.price,
+    testPrice: snap.price, takaki: mode === 'takaki',
   };
 }
 
 async function talk(text) {
   text = text.replace(/\s+/g, ' ').trim();
   if (!text || chatting) return;
+  // Takaki mode: "go" / "no" to the card she proposed is answered here, without a model call
+  if (mode === 'takaki' && waitingCard && (sayGo(text) || sayNo(text))) {
+    $('cmd').value = '';
+    lastUserText = text;
+    bubble(text, 'user');
+    history.push({ role: 'user', content: text });
+    waitingCard = false;
+    if (sayNo(text)) { takakiSays(ko() ? '알겠어, 안 보낼게.' : "Okay, I'll leave it.", 'understood'); return; }
+    if (busy) { takakiSays(ko() ? '잠깐, 아직 앞 주문 처리 중이야. 끝나면 보내기 눌러 줘.' : "Hang on, I'm still on the last order. Press Send when it's done.", 'thinking'); return; }
+    takakiSays(ko() ? '보낼게!' : 'Sending it!', 'happy');
+    placeOrder();
+    return;
+  }
   chatting = true;
   $('cmdBtn').disabled = true;
   $('cmd').value = '';
@@ -508,11 +671,16 @@ async function talk(text) {
   const asking = /\?\s*$/.test(text) || /^(?:is|are|should|shall|can|could|would|will|do|does|did|what|how|why|when|where|which)\b/i.test(text);
   const parsed = asking ? null : hskIntent(text, { unnamed: true });
   const local = parsed?.kind === 'hsk_order' ? sized(parsed) : null;
-  if (local) fillCard(local);
+  // Takaki mode: an order with a clear side and amount runs at once (the lounge's rule); anything else waits for "go"
+  // (only when her wallet has gas: otherwise the reply tells the visitor to use the faucet instead of "sending now")
+  const auto = mode === 'takaki' && !!local && !local.defaulted && !busy && !!snap && snap.hsk >= GAS_RESERVE;
+  if (local) fillCard(local, { auto });
+  if (auto) placeOrder();
+  else if (mode === 'takaki' && local) waitingCard = true;
   const out = bubble('…', 'agent');
   let reply = '';
   try {
-    const r = await fetch('/api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: history.slice(-12), wallet: walletSnapshot(), market: marketForAgent(), card: local ? { side: local.side, amount: local.amount, portion: local.portion || null, defaulted: !!local.defaulted } : null }) });
+    const r = await fetch('/api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: history.slice(-12), wallet: walletSnapshot(), market: marketForAgent(), card: local ? { side: local.side, amount: local.amount, portion: local.portion || null, defaulted: !!local.defaulted, auto } : null }) });
     if (!r.ok || !r.body) {
       const j = await r.json().catch(() => ({}));
       throw new Error(j.error || "Takaki couldn't answer just now.");
@@ -532,7 +700,7 @@ async function talk(text) {
     const left = r.headers.get('x-messages-left');
     if (left != null && Number(left) <= 5) $('cmdNote').textContent = `${left} messages left today.`;
     const tag = orderTag(reply);
-    if (tag && !local && !asking) fillCard(tag); // a question never fills the card, even if the agent adds a tag
+    if (tag && !local && !asking) { fillCard(tag); if (mode === 'takaki') waitingCard = true; } // a question never fills the card
     out.textContent = readFace(stripTag(reply)).text || '…';
     history.push({ role: 'assistant', content: stripTag(reply) });
     setFace(face || ((tag || local) && !asking ? 'question' : 'happy'));
@@ -605,6 +773,13 @@ $('previewBtn').addEventListener('click', () => { if (owner) preview(); });
 $('sendBtn').addEventListener('click', placeOrder);
 $('cmdForm').addEventListener('submit', (e) => { e.preventDefault(); talk($('cmd').value); });
 $('micBtn').addEventListener('click', listen);
+$('agentBtn').addEventListener('click', () => (mode === 'takaki' ? null : useTakaki()));
+$('useWallet').addEventListener('click', useWallet);
+$('forgetAgent').addEventListener('click', forgetTakaki);
+$('copyAgent').addEventListener('click', copyTakaki);
+$('fundAgent').addEventListener('click', fundTakaki);
+$('agentFaucet').href = FAUCET;
+$('agentFaucet').addEventListener('click', () => { navigator.clipboard?.writeText(takaki.address || '').catch(() => {}); });
 $('faucet').href = FAUCET;
 for (const [id, addr] of [['aStudio', dep.studio], ['aExecutor', dep.executor], ['aReporter', dep.reporter]]) {
   const a = $(id); a.href = `${EXPLORER}/address/${addr}`; a.textContent = addr;
@@ -638,10 +813,16 @@ setInterval(() => { if (!document.hidden) loadMarket(); }, 30_000);
   }, { rootMargin: '-35% 0px -55% 0px' });
   ids.forEach((id) => io.observe($(id)));
 }
+paintMode();
+if (mode === 'takaki') { setBusy(false); refresh(); }
 if (window.ethereum?.request) {
   window.ethereum.request({ method: 'eth_accounts' }).then(async ([a]) => {
     if (!a) return;
-    owner = a.toLowerCase();
+    walletAddr = a.toLowerCase();
+    watchWallet();
+    paintMode();
+    if (mode !== 'wallet') return;
+    owner = walletAddr;
     setBusy(false);
     if (await window.ethereum.request({ method: 'eth_chainId' }) === CHAIN_HEX) refresh();
     else $('walletLine').textContent = 'Connected wallet is on another network. Press Connect to switch to HSK testnet.';

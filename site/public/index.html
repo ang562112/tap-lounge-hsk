@@ -82,17 +82,33 @@
       <section id="order" class="card order">
         <div class="card-head">
           <h2>Try it on HSK testnet</h2>
-          <span class="tag">your wallet signs</span>
+          <span id="signerTag" class="tag">your wallet signs</span>
         </div>
-        <p class="sub">Your wallet signs every step. Chat and token balances (never your address) go to Takaki.</p>
+        <p class="sub">Sign each step in your own wallet, or let Takaki trade from a testnet wallet made in this browser. Chat and token balances (never an address) go to Takaki.</p>
 
         <ol class="setup">
           <li>
             <span class="num">1</span>
             <div class="body">
-              <div class="row"><b>Connect</b><button id="connectBtn" type="button" class="cta cta-sm">Connect wallet</button></div>
+              <div class="row"><b>Who signs</b>
+                <div class="pick">
+                  <button id="connectBtn" type="button" class="cta cta-sm">Connect wallet</button>
+                  <button id="agentBtn" type="button" class="btn btn-sm takaki-btn" aria-pressed="false">Let Takaki trade</button>
+                </div>
+              </div>
               <p id="walletLine" class="mono small">Not connected.</p>
               <a id="faucet" class="small link" target="_blank" rel="noopener" hidden>Get test HSK from the faucet ↗</a>
+              <div id="agentBox" class="agent-box" hidden>
+                <div class="agent-addr"><span class="small muted">Takaki's testnet wallet</span><code id="agentAddr" class="mono"></code><button id="copyAgent" type="button" class="btn btn-sm">Copy</button></div>
+                <p id="agentEmpty" class="small warn-line" hidden>She needs a little test HSK for gas first: copy the address, open the faucet and paste it.</p>
+                <div class="agent-actions">
+                  <a id="agentFaucet" class="btn btn-sm" target="_blank" rel="noopener">Faucet ↗ <span class="muted">(copies the address)</span></a>
+                  <button id="fundAgent" type="button" class="btn btn-sm" hidden>Send 0.02 HSK from my wallet</button>
+                  <button id="useWallet" type="button" class="btn btn-sm">Use my wallet instead</button>
+                  <button id="forgetAgent" type="button" class="link-btn small">Forget this wallet</button>
+                </div>
+                <p class="small muted">Testnet only. The key stays in this browser; Takaki signs every step with no pop-ups, inside the same on-chain limits. Never send real funds to it.</p>
+              </div>
             </div>
           </li>
           <li>
@@ -100,6 +116,7 @@
             <div class="body">
               <div class="row"><b>Approve the strategy <span class="muted">once</span></b><button id="approveBtn" type="button" class="btn btn-sm">Approve the strategy</button></div>
               <p class="small muted">5 USDT per order · 20 USDT in total · buys wait after a 5% drop against the pool's 1-hour average</p>
+              <p id="approveNote" class="small" hidden>Takaki approves these limits herself on her first order.</p>
               <label class="small muted inline">Reference WHSK weight <input id="target" class="input mini" type="number" min="5" max="95" step="1" value="30">%</label>
               <p id="policyState" class="small muted"></p>
             </div>

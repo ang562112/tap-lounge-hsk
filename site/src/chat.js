@@ -84,13 +84,22 @@ export function buildSystem({ market = null, wallet = null, card = null, now = D
   } else {
     lines.push("Market snapshot: not available right now. If asked about prices, say you can't read HSKSwap at the moment.");
   }
+  if (wallet?.takaki) {
+    lines.push("Takaki mode is ON: orders on this page are signed by YOUR own testnet wallet, made in the visitor's browser (no wallet pop-ups, same on-chain limits). A clear order (side and amount) is sent the moment the card fills when your wallet has gas; the card line below says whether it is really being sent. Never say \"sign in your wallet\" in this mode. A card you propose yourself, or one without an amount, waits until the visitor says go (or presses Send); ask for that. If your wallet has no HSK for gas, tell them to copy your wallet address into the faucet.");
+  }
   if (wallet) {
     lines.push(wallet.connected
-      ? `Visitor's wallet on HSK testnet: ${wallet.hsk ?? '?'} HSK, ${wallet.whsk ?? '?'} WHSK${wallet.whsk != null && wallet.testPrice != null ? ` (worth about ${n(wallet.whsk * wallet.testPrice, 2)} USDT at the testnet pool price of ${n(wallet.testPrice, 2)} USDT per WHSK)` : ''}, ${wallet.usdt ?? '?'} USDT${wallet.weight != null ? `, WHSK weight ${wallet.weight}%` : ''}; strategy ${wallet.approved ? `approved, ${wallet.used ?? '?'} of 20 USDT used` : 'not approved yet'}.`
+      ? `${wallet.takaki ? 'Your testnet wallet (Takaki mode)' : "Visitor's wallet on HSK testnet"}: ${wallet.hsk ?? '?'} HSK, ${wallet.whsk ?? '?'} WHSK${wallet.whsk != null && wallet.testPrice != null ? ` (worth about ${n(wallet.whsk * wallet.testPrice, 2)} USDT at the testnet pool price of ${n(wallet.testPrice, 2)} USDT per WHSK)` : ''}, ${wallet.usdt ?? '?'} USDT${wallet.weight != null ? `, WHSK weight ${wallet.weight}%` : ''}; strategy ${wallet.approved ? `approved, ${wallet.used ?? '?'} of 20 USDT used` : 'not approved yet'}.`
       : "Visitor's wallet: not connected yet.");
   }
   if (card) {
-    lines.push(`The page has ALREADY filled the order card from the visitor's last message: ${card.side} ${card.amount} USDT${card.portion === 'all' ? ' (all they can trade in one order)' : card.portion === 'half' ? ' (half of what they hold)' : card.portion === 'last' ? ' (same as their last order)' : card.defaulted ? ' (no amount given, so 1 USDT)' : ''}. Confirm exactly that card in one sentence and end with [ORDER ${card.side} ${card.amount}]. Do not work out a different amount.`);
+    // In Takaki mode the page says whether her wallet is really sending this card, so she never claims a send that isn't happening
+    const noGas = wallet?.takaki && !((wallet.hsk ?? 0) >= 0.002);
+    const how = card.auto ? 'Your wallet is sending it right now: say so in one sentence'
+      : noGas ? 'It is NOT being sent: your wallet has no test HSK for gas yet. Say so and tell them to copy your wallet address into the faucet, in one or two sentences'
+        : wallet?.takaki ? 'It is NOT sent yet: confirm the card and ask them to say go, in one sentence'
+          : 'Confirm exactly that card in one sentence';
+    lines.push(`The page has ALREADY filled the order card from the visitor's last message: ${card.side} ${card.amount} USDT${card.portion === 'all' ? ' (all they can trade in one order)' : card.portion === 'half' ? ' (half of what they hold)' : card.portion === 'last' ? ' (same as their last order)' : card.defaulted ? ' (no amount given, so 1 USDT)' : ''}. ${how} and end with [ORDER ${card.side} ${card.amount}]. Do not work out a different amount.`);
   }
   return lines.join('\n');
 }
@@ -150,7 +159,7 @@ export function readCard(c) {
   if (!c || typeof c !== 'object' || (c.side !== 'buy' && c.side !== 'sell')) return null;
   const amount = typeof c.amount === 'number' && fin(c.amount) && c.amount >= 0.01 && c.amount <= 100 ? n(c.amount, 6) : null;
   if (amount == null) return null;
-  return { side: c.side, amount, portion: ['all', 'half', 'last'].includes(c.portion) ? c.portion : null, defaulted: c.defaulted === true };
+  return { side: c.side, amount, portion: ['all', 'half', 'last'].includes(c.portion) ? c.portion : null, defaulted: c.defaulted === true, auto: c.auto === true };
 }
 
 /** The browser's wallet snapshot, numbers only (anything else is dropped). */
@@ -158,7 +167,7 @@ export function readWallet(w) {
   if (!w || typeof w !== 'object') return null;
   if (!w.connected) return { connected: false };
   const num = (v, lo, hi) => (typeof v === 'number' && fin(v) && v >= lo && v <= hi ? n(v, 6) : null);
-  return { connected: true, approved: w.approved === true, hsk: num(w.hsk, 0, 1e9), whsk: num(w.whsk, 0, 1e9), usdt: num(w.usdt, 0, 1e9), weight: num(w.weight, 0, 100), used: num(w.used, 0, 1e6), testPrice: num(w.testPrice, 1e-9, 1e6) };
+  return { connected: true, takaki: w.takaki === true, approved: w.approved === true, hsk: num(w.hsk, 0, 1e9), whsk: num(w.whsk, 0, 1e9), usdt: num(w.usdt, 0, 1e9), weight: num(w.weight, 0, 100), used: num(w.used, 0, 1e6), testPrice: num(w.testPrice, 1e-9, 1e6) };
 }
 
 /** The order tag at the end of a reply → { side, amount } or null. */

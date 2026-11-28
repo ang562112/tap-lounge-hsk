@@ -52,13 +52,16 @@
             <p id="policyState" class="small muted"></p>
           </li>
           <li>
-            <h3>Tell the agent</h3>
+            <h3>Talk to the agent</h3>
+            <div id="chatLog" class="chat" aria-live="polite">
+              <p class="msg agent">Hi! Ask me how HSK is doing on HSKSwap, or give me an order like "sell 1 USDT of HSK". 한국어도 돼요.</p>
+            </div>
             <form id="cmdForm" class="cmd">
-              <input id="cmd" type="text" autocomplete="off" placeholder="buy 0.5 USDT of HSK · HSK 0.5 USDT 매수해 줘">
-              <button id="cmdBtn" type="submit">Make card</button>
-              <button id="micBtn" type="button" aria-label="Speak the order">🎙</button>
+              <input id="cmd" type="text" autocomplete="off" maxlength="500" placeholder="HSK 시세 어때? · buy 0.5 USDT of HSK">
+              <button id="cmdBtn" type="submit">Send</button>
+              <button id="micBtn" type="button" aria-label="Speak to the agent">🎙</button>
             </form>
-            <p id="cmdNote" class="small muted">Typed or spoken. The same parser the lounge characters use.</p>
+            <p id="cmdNote" class="small muted">The agent reads HSKSwap and fills the order card below. You still check the card and sign.</p>
             <div class="card">
               <div class="sides" role="radiogroup" aria-label="Side">
                 <label><input type="radio" name="side" value="sell" checked> Sell WHSK</label>

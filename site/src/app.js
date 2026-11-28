@@ -277,28 +277,96 @@ function resultText(receipt, sideN) {
   return recorded ? `Recorded on-chain: ${DECISIONS[Number(recorded.decision)] || 'held'}` : 'Confirmed on-chain';
 }
 
-// ---------- tell the agent (typed or spoken) ----------
-function applyCommand(text) {
-  const intent = hskIntent(text);
-  if (intent?.kind !== 'hsk_order') {
-    $('cmdNote').textContent = 'Say a side and a USDT amount, e.g. "buy 0.5 USDT of HSK" or "HSK 0.5 USDT 매수해 줘".';
-    return false;
+// ---------- talk to the agent (typed or spoken) ----------
+// The order parser runs here first (the same one the lounge characters use), so a plain order fills the card at once.
+// Everything also goes to the agent (/api/chat), which can propose a card with an [ORDER side amount] tag.
+const history = [];
+let chatting = false;
+
+function fillCard({ side, amount }) {
+  document.querySelector(`input[name=side][value=${side}]`).checked = true;
+  $('amount').value = String(amount);
+  $('cmdNote').textContent = `Order card: ${side} ${amount} USDT of WHSK. Check it, then press Sign & send.`;
+}
+
+function orderTag(text) {
+  const m = /\[ORDER (buy|sell) (\d{1,3}(?:\.\d{1,6})?)\]\s*$/i.exec(String(text ?? ''));
+  if (!m) return null;
+  const amount = Number(m[2]);
+  return amount >= 0.01 && amount <= 100 ? { side: m[1].toLowerCase(), amount } : null;
+}
+const stripTag = (text) => text.replace(/\s*\[ORDER[^\]]*\]?\s*$/i, '').trim();
+
+function bubble(text, who) {
+  const p = document.createElement('p');
+  p.className = `msg ${who}`;
+  p.textContent = text;
+  $('chatLog').append(p);
+  $('chatLog').scrollTop = $('chatLog').scrollHeight;
+  return p;
+}
+
+function walletSnapshot() {
+  if (!owner || !snap) return { connected: false };
+  return {
+    connected: true, approved: snap.ready,
+    hsk: Number(formatUnits(snap.hsk, 18)), whsk: Number(formatUnits(snap.whsk, 18)), usdt: usdtDec == null ? null : Number(formatUnits(snap.usdt, usdtDec)),
+    weight: snap.weight == null ? null : Math.round(snap.weight * 10) / 10, used: Number(formatUnits(snap.turnover, 6)),
+  };
+}
+
+async function talk(text) {
+  text = text.replace(/\s+/g, ' ').trim();
+  if (!text || chatting) return;
+  chatting = true;
+  $('cmdBtn').disabled = true;
+  $('cmd').value = '';
+  bubble(text, 'user');
+  history.push({ role: 'user', content: text });
+  const local = hskIntent(text);
+  if (local?.kind === 'hsk_order') fillCard(local);
+  const out = bubble('…', 'agent');
+  let reply = '';
+  try {
+    const r = await fetch('/api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: history.slice(-12), wallet: walletSnapshot() }) });
+    if (!r.ok || !r.body) {
+      const j = await r.json().catch(() => ({}));
+      throw new Error(j.error || "The agent couldn't answer just now.");
+    }
+    const reader = r.body.getReader();
+    const dec = new TextDecoder();
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      reply += dec.decode(value, { stream: true });
+      out.textContent = stripTag(reply) || '…';
+      $('chatLog').scrollTop = $('chatLog').scrollHeight;
+    }
+    const left = r.headers.get('x-messages-left');
+    if (left != null && Number(left) <= 5) $('cmdNote').textContent = `${left} messages left today.`;
+    const tag = orderTag(reply);
+    if (tag && local?.kind !== 'hsk_order') fillCard(tag);
+    out.textContent = stripTag(reply) || '…';
+    history.push({ role: 'assistant', content: stripTag(reply) });
+  } catch (e) {
+    out.textContent = e.message;
+    out.classList.add('err');
+    history.pop(); // keep the history alternating; the visitor can just ask again
+  } finally {
+    chatting = false;
+    $('cmdBtn').disabled = busy;
   }
-  document.querySelector(`input[name=side][value=${intent.side}]`).checked = true;
-  $('amount').value = String(intent.amount);
-  $('cmdNote').textContent = `Order card: ${intent.side === 'buy' ? 'buy' : 'sell'} ${intent.amount} USDT of WHSK. Check it, then sign.`;
-  return true;
 }
 
 function listen() {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) { $('cmdNote').textContent = 'This browser has no speech recognition. Type the order instead.'; return; }
+  if (!SR) { $('cmdNote').textContent = 'This browser has no speech recognition. Type instead.'; return; }
   const r = new SR();
   r.lang = (navigator.language || 'en-US').toLowerCase().startsWith('ko') ? 'ko-KR' : 'en-US';
   r.interimResults = false;
   $('cmdNote').textContent = 'Listening…';
-  r.onresult = (ev) => { const t = ev.results[0][0].transcript; $('cmd').value = t; applyCommand(t); };
-  r.onerror = () => { $('cmdNote').textContent = 'Could not hear that. Type the order instead.'; };
+  r.onresult = (ev) => { talk(ev.results[0][0].transcript); };
+  r.onerror = () => { $('cmdNote').textContent = 'Could not hear that. Type instead.'; };
   r.start();
 }
 
@@ -325,7 +393,7 @@ $('connectBtn').addEventListener('click', connect);
 $('approveBtn').addEventListener('click', approvePolicy);
 $('previewBtn').addEventListener('click', () => { if (owner) preview(); });
 $('sendBtn').addEventListener('click', placeOrder);
-$('cmdForm').addEventListener('submit', (e) => { e.preventDefault(); applyCommand($('cmd').value); });
+$('cmdForm').addEventListener('submit', (e) => { e.preventDefault(); talk($('cmd').value); });
 $('micBtn').addEventListener('click', listen);
 $('faucet').href = FAUCET;
 for (const [id, addr] of [['aStudio', dep.studio], ['aExecutor', dep.executor], ['aReporter', dep.reporter]]) {

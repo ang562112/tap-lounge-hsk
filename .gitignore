@@ -5,3 +5,5 @@ build/
 site/.wrangler/
 site/node_modules/
 *.key
+.dev.vars
+site/.dev.vars

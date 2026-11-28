@@ -1,7 +1,17 @@
-# TAP Lounge × HSK Chain demo site. Static assets only: the page reads HSK Chain directly from the browser and the
-# visitor's own wallet signs every transaction. No Worker code, no secrets, no server-side state.
+# TAP Lounge × HSK Chain demo site. Static pages from ./public; market reads and orders run in the visitor's browser
+# against HSK Chain, and the visitor's own wallet signs every transaction. One API: POST /api/chat ("Talk to the agent").
+# Secret (set by the owner, never in this file): DGRID_API_KEY — `wrangler secret put DGRID_API_KEY`
 name = "tap-lounge-hsk"
+main = "src/worker.js"
 compatibility_date = "2026-10-01"
 
 [assets]
 directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+# Daily message caps for the agent (src/chat.js SCHEMA). Stores only a per-day hash per visitor, never the IP.
+[[d1_databases]]
+binding = "DB"
+database_name = "tap-lounge-chat"
+database_id = "ecc51ab0-76ba-4aec-aa5d-90206bb4146f"

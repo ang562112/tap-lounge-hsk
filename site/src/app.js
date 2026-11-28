@@ -89,6 +89,11 @@ async function connect() {
   if (!window.ethereum?.request) { $('walletLine').textContent = 'Open this page in a browser with an EVM wallet (MetaMask, Rabby…).'; return; }
   setBusy(true);
   try {
+    // Already connected: the address button asks the wallet to log in again (account picker / unlock)
+    if (owner) {
+      try { await window.ethereum.request({ method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }] }); }
+      catch (e) { if (Number(e?.code) === 4001) throw e; }
+    }
     const [address] = await window.ethereum.request({ method: 'eth_requestAccounts' });
     await ensureChain();
     owner = address.toLowerCase();
@@ -165,6 +170,8 @@ async function refresh() {
       ready ? `used ${formatUnits(portfolio.turnover, 6)} / 20 USDT` : 'strategy not approved yet',
     ];
     $('walletLine').textContent = parts.join(' · ');
+    $('connectBtn').textContent = `${owner.slice(0, 6)}…${owner.slice(-4)}`;
+    $('connectBtn').title = 'Press to log in to your wallet again (pick the account again)';
     $('faucet').hidden = hsk > 0n;
     $('approveBtn').textContent = ready ? 'Approve again' : 'Approve the strategy';
     $('policyState').textContent = ready ? `Approved · version ${policy.version} · reference target ${policy.targetBps / 100}%` : 'Not approved yet';

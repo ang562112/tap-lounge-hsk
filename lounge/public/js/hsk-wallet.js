@@ -129,6 +129,7 @@ export function mountHskWallet(el, { onEvent = () => {}, onState = () => {} } = 
     policyForm.hidden = !owner;
     find('hskFaucet').hidden = !policy || Number(policy.gas) > 0;
     connect.textContent = owner ? `${owner.slice(0, 6)}…${owner.slice(-4)}` : '지갑 연결';
+    connect.title = owner ? '누르면 지갑에 다시 로그인해요(계정 다시 고르기)' : '';
     connect.disabled = busy;
     approve.textContent = policy?.ready ? '전략 다시 승인' : '전략 승인';
     approve.disabled = busy || !policy || Number(policy.gas) <= 0;
@@ -217,9 +218,14 @@ export function mountHskWallet(el, { onEvent = () => {}, onState = () => {} } = 
     if (await provider.request({ method: 'eth_chainId' }) !== chainId) throw new Error('지갑에서 HSK 테스트넷을 선택해 주세요.');
   }
 
-  async function bindProvider(requestAccess) {
+  // relogin: 이미 연결돼 있어도 지갑의 계정 고르기·잠금 해제 창을 다시 띄운다(wallet_requestPermissions). 못 쓰는 지갑이면 보통 연결로
+  async function bindProvider(requestAccess, { relogin = false } = {}) {
     const injected = window.ethereum;
     if (!injected?.request) throw new Error('MetaMask 등 EVM 지갑이 있는 브라우저에서 열어 주세요.');
+    if (relogin) {
+      try { await injected.request({ method: 'wallet_requestPermissions', params: [{ eth_accounts: {} }] }); }
+      catch (e) { if (Number(e?.code) === 4001) throw e; /* 지원하지 않으면 아래 eth_requestAccounts 로 */ }
+    }
     const [address] = await injected.request({ method: requestAccess ? 'eth_requestAccounts' : 'eth_accounts' });
     if (!address) return;
     if (!provider) {
@@ -341,7 +347,14 @@ export function mountHskWallet(el, { onEvent = () => {}, onState = () => {} } = 
   connect.addEventListener('click', async () => {
     busy = true;
     paint();
-    try { await bindProvider(true); } catch (e) { explain(errorText(e)); }
+    // 11-28 사용자: 연결된 주소를 누르면 지갑에 다시 로그인
+    const wasConnected = !!owner;
+    try {
+      if (wasConnected) explain('지갑에서 계정을 다시 골라 주세요.');
+      await bindProvider(true, { relogin: wasConnected });
+      if (wasConnected && owner) explain(`다시 연결했어요 · ${owner.slice(0, 6)}…${owner.slice(-4)}`);
+      if (owner) await refresh();
+    } catch (e) { explain(errorText(e)); }
     finally { busy = false; paint(); }
   });
   policyForm.addEventListener('submit', (e) => { e.preventDefault(); transact('policy'); });

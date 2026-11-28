@@ -215,11 +215,11 @@ async function placeOrder() {
     const orderId = toHex(crypto.getRandomValues(new Uint8Array(32)));
     let p = await plan(o);
     // Setup steps, each signed by the user: wrap missing HSK for a sell, then one token approval up to the remaining cap
-    for (let step = 0; step < 3; step++) {
+    for (let step = 0; step < 6; step++) {
       const have = await read(p.tokenIn, tokenAbi, 'balanceOf', [owner]);
       const canRun = p.decision === o.sideN || p.decision === 7;
       if (canRun && have < p.amountIn) {
-        if (o.sideN === 0) throw new Error('Not enough testnet USDT. Sell some WHSK first; testnet USDT has no faucet.');
+        if (o.sideN === 0) { await fundBuy(o, p, have, deadline); p = await plan(o); continue; }
         const short = p.amountIn - have;
         if ((await client.getBalance({ address: owner })) < short + GAS_RESERVE) throw new Error(`Not enough test HSK to wrap ${fmt(Number(formatUnits(short, 18)), 6)} HSK plus gas. Get some from the faucet.`);
         const li = log(`Wrap ${fmt(Number(formatUnits(short, 18)), 6)} HSK into WHSK · sign in your wallet`);
@@ -256,6 +256,45 @@ async function placeOrder() {
     linkTx(li, hash);
   } catch (e) { log(errorText(e), 'bad'); }
   finally { setBusy(false); await refresh(); }
+}
+
+// Testnet USDT has no faucet. When a buy is short of USDT, sell just enough WHSK first (wrapping HSK if needed):
+// a real HSKSwap sell through the same executor, inside the same caps. Then the buy runs.
+async function fundBuy(o, p, have, deadline) {
+  const unit = 10n ** BigInt(usdtDec - 6);
+  let fundMicro = (((p.amountIn - have + unit - 1n) / unit) * 104n) / 100n + 1n; // +4%: pool fee, output floor, price moves
+  if (fundMicro < 10_000n) fundMicro = 10_000n;
+  if (fundMicro > ORDER_CAP) throw new Error('Making enough test USDT for this buy needs a sell above the 5 USDT cap. Try a smaller amount.');
+  if (fundMicro + o.requested > TOTAL_CAP - snap.turnover) throw new Error('Not enough of the 20 USDT total cap is left to make USDT for this buy.');
+  const fundIn = (fundMicro * 10n ** 18n + p.price - 1n) / p.price;
+  const wHave = await read(dep.whsk, tokenAbi, 'balanceOf', [owner]);
+  if (wHave < fundIn) {
+    const short = fundIn - wHave;
+    if ((await client.getBalance({ address: owner })) < short + GAS_RESERVE) throw new Error(`Not enough test HSK to make USDT for this buy (${fmt(Number(formatUnits(short, 18)), 6)} HSK plus gas). Get some from the faucet.`);
+    const li = log(`No test USDT yet: wrap ${fmt(Number(formatUnits(short, 18)), 6)} HSK into WHSK to sell for USDT · sign in your wallet`);
+    const { hash, receipt } = await send({ to: dep.whsk, value: toHex(short), data: encodeFunctionData({ abi: tokenAbi, functionName: 'deposit' }) });
+    if (receipt.status !== 'success') throw new Error('The wrap failed on-chain.');
+    li.textContent = 'Wrapped HSK into WHSK'; li.className = 'ok'; linkTx(li, hash);
+    return;
+  }
+  const wAllowed = await read(dep.whsk, tokenAbi, 'allowance', [owner, dep.executor]);
+  if (wAllowed < fundIn) {
+    const room = (((TOTAL_CAP - snap.turnover) * 10n ** 18n + p.price - 1n) / p.price) * 105n / 100n;
+    const li = log('Let the executor use your WHSK (up to the 20 USDT cap, once) · sign in your wallet');
+    const { hash, receipt } = await send({ to: dep.whsk, value: '0x0', data: encodeFunctionData({ abi: tokenAbi, functionName: 'approve', args: [dep.executor, room > fundIn ? room : fundIn] }) });
+    if (receipt.status !== 'success') throw new Error('The token approval failed on-chain.');
+    li.textContent = 'Token approval done'; li.className = 'ok'; linkTx(li, hash);
+    return;
+  }
+  const [pd] = await read(dep.executor, executorAbi, 'previewDecision', [owner, 1, fundIn]);
+  if (Number(pd) !== 1) throw new Error(`The sell that makes USDT for this buy would not run: ${DECISIONS[Number(pd)] || 'held'}.`);
+  const [, floorOut] = await read(dep.executor, executorAbi, 'previewSwap', [1, fundIn]);
+  const args = [snap.policy.version, toHex(crypto.getRandomValues(new Uint8Array(32))), 1, fundIn, floorOut, deadline];
+  await client.simulateContract({ account: owner, address: dep.executor, abi: executorAbi, functionName: 'swapOrder', args });
+  const li = log(`Make test USDT for the buy: sell ${fmt(Number(formatUnits(fundIn, 18)), 6)} WHSK on HSKSwap · sign in your wallet`);
+  const { hash, receipt } = await send({ to: dep.executor, value: '0x0', gas: SWAP_GAS, data: encodeFunctionData({ abi: executorAbi, functionName: 'swapOrder', args }) });
+  if (receipt.status !== 'success') throw new Error('The USDT-making sell failed on-chain. Your tokens did not move.');
+  li.textContent = resultText(receipt, 1); li.className = 'ok'; linkTx(li, hash);
 }
 
 function resultText(receipt, sideN) {

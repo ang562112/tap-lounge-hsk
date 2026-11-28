@@ -101,8 +101,8 @@ function amountsOf(t) {
 }
 
 // 방향. '사'·'팔'은 다른 낱말 속에 흔해서("사용량"·"회사") 시키는 말꼬리가 붙었을 때만 본다. "매수세"는 시장 얘기다
-const BUY = /매수(?!세)|구매|(?<![가-힣])사(?=\s*(?:줘|주세요|주라|줄래|주실래|줄\s*수|자(?![가-힣])|$))|(?<![가-힣])(?:살래|살게|사고\s*싶)|(?<![a-z])(?:buy|purchase)(?![a-z])/i;
-const SELL = /매도(?!세)|판매|처분|(?<![가-힣])팔아|(?<![가-힣])팔(?=\s*(?:자(?![가-힣])|래|게|고\s*싶))|(?<![a-z])sell(?![a-z])/i;
+const BUY = /매수(?!세)|구매|(?<![가-힣])사(?=\s*(?:줘|주세요|주라|줄래|주실래|줄\s*수|자(?![가-힣])|$))|(?<![가-힣])(?:살래|살게|사고\s*싶|살\s*거(?:야|예요|에요))|(?<![a-z])(?:buy|purchase)(?![a-z])/i;
+const SELL = /매도(?!세)|판매|처분|(?<![가-힣])팔아|(?<![가-힣])팔(?=\s*(?:자(?![가-힣])|래|게|고\s*싶|거(?:야|예요|에요)))|(?<![a-z])sell(?![a-z])/i;
 const ORDER_WORD = /주문|카드|(?<![a-z])(?:orders?|card)(?![a-z])/i;
 // 11-28 사용자 "카드 띄우거나 매수하는 기능이 없네": 방향만 말하고 수량을 빼면 1 테더로 카드를 만든다(바꾸려면 다시 말하면 된다)
 export const HSK_DEFAULT_AMOUNT = 1;
@@ -165,7 +165,12 @@ export function hskIntent(text, { weak = true, unnamed = false } = {}) {
   // 11-28: "HSK 0.5 테더 매수해 줘"처럼 이름 + 사고팔기만 말해도 테스트넷 주문이다. HSK 는 연습·모의 계좌에서 시세를 못 읽어
   // (거래소 봉·호가가 없다) 그쪽으로 가면 주문이 안 되고 캐릭터가 결과도 모른다 — 시키는 말일 때만 받고, 묻는 말은 대화로 둔다
   if (!strong && named && !(weak && WEAK_ANCHOR.test(t))) return namedOrder(t);
-  if (!strong && !named && unnamed && !WEAK_ANCHOR.test(t)) { const u = unnamedOrder(t); if (u) return u; }
+  if (!strong && !named && unnamed && !WEAK_ANCHOR.test(t)) {
+    const u = unnamedOrder(t);
+    if (u) return u;
+    // "잔고 얼마야", "잔액 보여 줘": HSK 지갑이 연결돼 있거나 방금 HSK 얘기를 하던 중이면 테스트넷 잔고(연습·모의 계좌를 말하면 그쪽)
+    if (/잔고|잔액|(?<![a-z])balance(?![a-z])/i.test(t) && !/연습|모의|실계좌|포지션|선물|paper|practice/i.test(t) && !OTHER_COIN.test(t) && !NEGATED.test(t)) return { kind: 'hsk_status' };
+  }
   if (!strong && !(weak && WEAK_ANCHOR.test(t))) return null;
   if ((MAINNET.test(t) && !testnet) || ELSEWHERE.test(t)) return null;
   const other = OTHER_COIN.test(t);
@@ -205,13 +210,16 @@ function namedOrder(t) {
 
 // 11-28: HSK 지갑을 연결해 두었거나 방금 HSK 얘기를 하던 중(weak)에는 이름 없이 "1 테더 매수해 줘"·"매수 카드 띄워 줘"도 테스트넷 주문이다.
 // 테더 수량이나 '카드'라는 말이 있을 때만 받는다 — "그거 사 줘"(연습 계좌 추천 따라가기)는 건드리지 않는다
+const BARE_SIDE = /^(?:(?:음|어|응|그럼|이제|좋아|자|그래|오케이)\s*)*(?:매수|매도|사|팔|살|팔아)(?:\s*(?:해|해\s*줘|해\s*주세요|할게|할래|하자|할\s*거야|줘|주세요|자|래|게|거야|거예요))?$/;
 function unnamedOrder(t) {
   if (MAINNET.test(t) || ELSEWHERE.test(t) || OTHER_COIN.test(t)) return null;
   const { values, rest } = amountsOf(t);
   const buy = BUY.test(rest), sell = SELL.test(rest);
   if (buy === sell) return null;
   const card = /카드|(?<![a-z])card(?![a-z])/i.test(rest);
-  if (!values.length && !card) return null;
+  // "매수", "음, 살 거야", "팔아 줘"처럼 방향만 짧게 말한 것도(HSK 얘기 중이니까) 1 테더 카드
+  const bare = BARE_SIDE.test(t.replace(/[.!~…,]+/g, ' ').replace(/\s+/g, ' ').trim());
+  if (!values.length && !card && !bare) return null;
   const asking = ASKING.test(t) || (/\?$/.test(t) && !REQUEST.test(t));
   if (asking || NEGATED.test(t) || PAST.test(t)) return null;
   if (values.length === 1 && !Number.isNaN(values[0])) return { kind: 'hsk_order', side: buy ? 'buy' : 'sell', amount: values[0] };

@@ -1,6 +1,6 @@
 import {
   createPublicClient, decodeEventLog, decodeFunctionData, defineChain, encodeFunctionData,
-  formatUnits, http, isAddress, parseAbi, parseUnits, TransactionReceiptNotFoundError,
+  formatUnits, http, isAddress, keccak256, parseAbi, parseUnits, stringToHex, TransactionReceiptNotFoundError,
 } from 'viem';
 import deployment from './hsk-testnet-deployment.json' with { type: 'json' };
 import v2Abi from './hsk-testnet-v2-abi.json' with { type: 'json' }; // 11-27 v2: HSKSwap 실시세 + 실제 스왑(artifacts/hsk-hackathon)
@@ -128,7 +128,7 @@ export function createHskTestnet({ client = createPublicClient({ chain, transpor
     const [have, allowed] = await Promise.all([tok(tokenIn, 'balanceOf', [from]), tok(tokenIn, 'allowance', [from, executor])]);
     // 넣을 토큰이 모자라 NoRoom(7)이면: 매도는 모자란 만큼만 HSK → WHSK 바꾸기, 매수는 USDT 부터(테스트넷 USDT 는 매도로만 생긴다)
     if ((decision === sideN || decision === 7) && have < amountIn) {
-      if (sideN === 0) reject('지갑에 테스트넷 USDT가 모자라요. 먼저 매도 주문으로 USDT를 받아 주세요.', 409, 'need_usdt');
+      if (sideN === 0) return fundBuy({ from, policy, policyTurnover, requested, amountIn, have, price, dec, id, deadline });
       const short = amountIn - have;
       if ((await client.getBalance({ address: from })) < short + GAS_RESERVE) {
         reject(`WHSK로 바꿀 테스트 HSK가 모자라요(${Number(formatUnits(short, 18)).toFixed(4)}개 + 가스). 파우셋에서 받아 주세요.`, 409, 'need_hsk');
@@ -148,6 +148,53 @@ export function createHskTestnet({ client = createPublicClient({ chain, transpor
     }
     const [, floorOut] = await client.readContract({ address: executor, abi: executorAbi, functionName: 'previewSwap', args: [sideN, amountIn] });
     const args = [policy.version, id, sideN, amountIn, floorOut, deadline];
+    await simulateSwap(from, args);
+    const data = encodeFunctionData({ abi: executorAbi, functionName: 'swapOrder', args });
+    return { step: 'swap', held, transaction: { from, to: executor, data, value: '0x0', gas: '0x7a120' }, // 50만(계약 최소 30만 + 여유) · held = 보류로 기록될 주문
+      swap: { tokenIn: sideN === 0 ? 'USDT' : 'WHSK', tokenOut: sideN === 0 ? 'WHSK' : 'USDT',
+        amountIn: formatUnits(amountIn, sideN === 0 ? dec : 18), minOut: formatUnits(floorOut, sideN === 0 ? 18 : dec), price: Number(price) / 1e6 } };
+  }
+
+  // 11-28 사용자 "테스트넷 달러나 HSK로 거래되게": 테스트넷 USDT 는 파우셋이 없다. 매수에 USDT 가 모자라면 지갑의 HSK 로 먼저
+  // 모자란 만큼(+4%: 풀 수수료 0.3% · 최소 수령량 1% · 가격 움직임)을 판다. 이것도 실행 계약을 거치는 실제 HSKSwap 매도라 한도에 든다.
+  // 단계: (HSK → WHSK 바꾸기) → (WHSK 사용 승인) → 'fund' 매도 → (USDT 사용 승인) → 매수. 바꾸기·승인은 처음 한 번만
+  async function fundBuy({ from, policy, policyTurnover, requested, amountIn, have, price, dec, id, deadline }) {
+    const unit = 10n ** BigInt(dec - 6);
+    const shortMicro = (amountIn - have + unit - 1n) / unit;
+    let fundMicro = (shortMicro * 104n) / 100n + 1n;
+    if (fundMicro < 10_000n) fundMicro = 10_000n;
+    if (fundMicro > 5_000_000n) reject('매수에 쓸 테스트넷 USDT를 만들려면 1회 한도(5 USDT)보다 큰 매도가 필요해요. 더 작은 금액으로 말해 주세요.', 409, 'need_usdt');
+    const left = BigInt(TOTAL_CAP_MICRO) - BigInt(policyTurnover);
+    if (fundMicro + requested > left) reject('누적 한도(20 USDT)에 남은 몫이 모자라 매수에 쓸 USDT를 만들 수 없어요.', 409, 'need_usdt');
+    const fundIn = (fundMicro * 10n ** 18n + price - 1n) / price; // 팔 WHSK
+    const [wHave, wAllowed] = await Promise.all([tok(whsk, 'balanceOf', [from]), tok(whsk, 'allowance', [from, executor])]);
+    if (wHave < fundIn) {
+      const short = fundIn - wHave;
+      if ((await client.getBalance({ address: from })) < short + GAS_RESERVE) {
+        reject(`매수에 쓸 USDT를 만들 테스트 HSK가 모자라요(${Number(formatUnits(short, 18)).toFixed(4)}개 + 가스). 파우셋에서 받아 주세요.`, 409, 'need_hsk');
+      }
+      return { step: 'wrap', stepText: `매수에 쓸 USDT를 만들려고 HSK ${Number(formatUnits(short, 18)).toFixed(6)}개를 WHSK로 바꾸기`,
+        transaction: { from, to: whsk, data: encodeFunctionData({ abi: tokenAbi, functionName: 'deposit' }), value: `0x${short.toString(16)}` } };
+    }
+    if (wAllowed < fundIn) {
+      const room = ((left * 10n ** 18n + price - 1n) / price) * 105n / 100n;
+      return { step: 'approve', stepText: 'WHSK 사용 승인(누적 한도 20 USDT까지 한 번만)',
+        transaction: { from, to: whsk, data: encodeFunctionData({ abi: tokenAbi, functionName: 'approve', args: [executor, room > fundIn ? room : fundIn] }), value: '0x0' } };
+    }
+    let pd;
+    try { [pd] = await client.readContract({ address: executor, abi: executorAbi, functionName: 'previewDecision', args: [from, 1, fundIn] }); }
+    catch { reject('체인에서 전략 판단을 읽지 못했어요. 잠시 뒤 다시 눌러 주세요.', 503); }
+    if (Number(pd) !== 1) reject(`매수에 쓸 USDT를 만들 매도가 '${codes[Number(pd)] || '보류'}'로 막혀요.`, 409, 'need_usdt');
+    const [, floorOut] = await client.readContract({ address: executor, abi: executorAbi, functionName: 'previewSwap', args: [1, fundIn] });
+    // 같은 카드라도 USDT 잔고가 바뀌면 다른 주문 번호(한 번 더 모자라면 새로 판다) — 같은 번호를 두 번 보내면 계약이 AlreadyHandled 로 막는다
+    const fundId = keccak256(stringToHex(`${id}:fund:${have}`));
+    const args = [policy.version, fundId, 1, fundIn, floorOut, deadline];
+    await simulateSwap(from, args);
+    return { step: 'fund', stepText: `매수에 쓸 테스트넷 USDT 만들기: WHSK ${Number(formatUnits(fundIn, 18)).toFixed(6)}개를 약 ${Number(formatUnits(fundMicro, 6)).toFixed(4)} USDT로 매도`,
+      transaction: { from, to: executor, data: encodeFunctionData({ abi: executorAbi, functionName: 'swapOrder', args }), value: '0x0', gas: '0x7a120' } };
+  }
+
+  async function simulateSwap(from, args) {
     try {
       await client.simulateContract({ account: from, address: executor, abi: executorAbi, functionName: 'swapOrder', args });
     } catch (e) {
@@ -163,10 +210,6 @@ export function createHskTestnet({ client = createPublicClient({ chain, transpor
       if (name) reject('전략이나 견적 상태가 바뀌었어요. 다시 말해 주세요.', 409);
       throw e;
     }
-    const data = encodeFunctionData({ abi: executorAbi, functionName: 'swapOrder', args });
-    return { step: 'swap', held, transaction: { from, to: executor, data, value: '0x0', gas: '0x7a120' }, // 50만(계약 최소 30만 + 여유) · held = 보류로 기록될 주문
-      swap: { tokenIn: sideN === 0 ? 'USDT' : 'WHSK', tokenOut: sideN === 0 ? 'WHSK' : 'USDT',
-        amountIn: formatUnits(amountIn, sideN === 0 ? dec : 18), minOut: formatUnits(floorOut, sideN === 0 ? 18 : dec), price: Number(price) / 1e6 } };
   }
 
   async function receipt({ address, hash, id, action }) {
@@ -179,7 +222,14 @@ export function createHskTestnet({ client = createPublicClient({ chain, transpor
     catch (e) { if (e instanceof TransactionReceiptNotFoundError) return { status: 'pending' }; throw e; }
     // 11-27 스왑 준비 거래(WHSK 바꾸기·토큰 사용 승인): 내 지갑에서 그 토큰 계약으로 보낸 것만
     if (action === 'setup') {
-      if (!same(r.from, owner) || !(same(r.to, whsk) || same(r.to, usdt))) reject('이 지갑에서 보낸 준비 거래와 일치하지 않아요.', 409);
+      const toExec = same(r.to, executor);
+      if (!same(r.from, owner) || !(same(r.to, whsk) || same(r.to, usdt) || toExec)) reject('이 지갑에서 보낸 준비 거래와 일치하지 않아요.', 409);
+      if (toExec) {
+        // 매수 자금 만들기 매도: swapOrder 매도만
+        let input = null;
+        try { input = decodeFunctionData({ abi: executorAbi, data: (await client.getTransaction({ hash })).input }); } catch { /* 아래에서 막는다 */ }
+        if (input?.functionName !== 'swapOrder' || Number(input.args[2]) !== 1) reject('이 지갑에서 보낸 준비 거래와 일치하지 않아요.', 409);
+      }
       return { status: r.status === 'success' ? 'confirmed' : 'reverted', hash: r.transactionHash };
     }
     // 예전(v1) 실행 계약으로 보낸 주문 영수증도 읽는다(같은 order·OrderRecorded 모양)

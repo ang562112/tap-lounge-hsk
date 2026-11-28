@@ -23,17 +23,19 @@ async function post(path, body) {
 }
 
 // onEvent(event): 흐름의 단계를 무대에 알린다(캐릭터가 말한다 — lib/voice/hsk-voice.js HSK_EVENT_KINDS).
-// onState(state): 지갑·전략 상태가 바뀔 때({ owner, ready, gas, target, turnover, hourChangeBps }) — 캐릭터가 지금 무엇이 필요한지 알고 말한다
+// onState(state): 지갑·전략 상태가 바뀔 때({ owner, ready, gas, target, turnover, hourChangeBps, whsk, usdt }) — 캐릭터가 지금 무엇이 필요한지 알고 말한다
 export function mountHskWallet(el, { onEvent = () => {}, onState = () => {} } = {}) {
   const tell = (event) => { try { onEvent(event); } catch { /* 말은 없어도 주문 흐름은 간다 */ } };
   const share = () => {
     try {
       onState({ owner: !!owner, ready: !!policy?.ready, gas: policy ? Number(policy.gas) : null, target: policy ? Number(policy.target) : null,
-        turnover: policy ? Number(policy.turnover) : null, hourChangeBps: policy ? Number(policy.hourChangeBps) || 0 : 0 });
+        turnover: policy ? Number(policy.turnover) : null, hourChangeBps: policy ? Number(policy.hourChangeBps) || 0 : 0,
+        whsk: policy?.whsk != null ? Number(policy.whsk) : null, usdt: policy?.usdt != null ? Number(policy.usdt) : null });
     } catch { /* 위와 같다 */ }
   };
   el.innerHTML = `
     <div class="hsk-heading"><b>HSK 테스트넷</b><button class="tk-mini" type="button" id="hskConnect">지갑 연결</button></div>
+    <p id="hskBalance" class="hsk-balance" hidden></p>
     <div class="hsk-market" id="hskMarket" hidden></div>
     <p id="hskWalletStatus" class="muted">WHSK 테스트넷 스왑 · “HSK 테스트넷에서 1 USDT 매도해 줘”</p>
     <form id="hskPolicy" hidden><label title="사고팔 방향은 말한 대로예요. 목표 비중은 참고로 기록만 해요">참고 목표 WHSK 비중 <input id="hskTarget" type="number" min="5" max="95" step="1" value="30" required>%</label>
@@ -81,6 +83,9 @@ export function mountHskWallet(el, { onEvent = () => {}, onState = () => {} } = 
   void marketTimer;
   const connect = find('hskConnect');
   const status = find('hskWalletStatus');
+  const balanceLine = find('hskBalance');
+  // 잔고는 다른 곳(탐색기·다른 탭)에서도 바뀌니 30초마다 새로 읽는다(화면이 보이고, 주문 중이 아닐 때만)
+  setInterval(() => { if (owner && !busy && !document.hidden) refresh().catch(() => {}); }, 30_000);
   const policyForm = find('hskPolicy');
   const target = find('hskTarget');
   const approve = find('hskApprove');
@@ -137,8 +142,12 @@ export function mountHskWallet(el, { onEvent = () => {}, onState = () => {} } = 
     policy = current;
     share();
     if (resetTarget) target.value = current.target;
+    // 11-28 사용자 "현재 테스트넷 잔고도 뜨게": 연결돼 있으면 승인 전이어도 잔고 줄은 늘 보인다
+    const fix = (v, d) => (v == null || !Number.isFinite(Number(v)) ? '—' : Number(v).toFixed(d));
+    balanceLine.hidden = false;
+    balanceLine.textContent = `테스트넷 잔고 · HSK ${fix(current.gas, 4)} · WHSK ${fix(current.whsk, 4)} · USDT ${fix(current.usdt, 2)}${current.weight != null ? ` · WHSK 비중 ${current.weight}%` : ''}`;
     if (Number(current.gas) <= 0) explain('연결됐어요. 이 지갑에 가스용 테스트 HSK가 필요해요.');
-    else if (current.ready) explain(`전략 승인됨 · 참고 목표 ${current.target}% · 사용 ${current.turnover} / 20 USDT${current.whsk != null ? ` · 지갑 WHSK ${Number(current.whsk).toFixed(4)} · USDT ${current.usdt != null ? Number(current.usdt).toFixed(2) : '—'}${current.weight != null ? ` · WHSK 비중 ${current.weight}%` : ''}` : ''}`);
+    else if (current.ready) explain(`전략 승인됨 · 사용 ${current.turnover} / 20 USDT · 방향은 말한 대로`);
     else explain('연결됐어요. 테스트넷 전략을 한 번 승인해 주세요.');
     paint();
   }
@@ -247,11 +256,13 @@ export function mountHskWallet(el, { onEvent = () => {}, onState = () => {} } = 
       // 옛 서버는 step 이 없다 = 바로 주문 거래
       const low = (x) => String(x || '').toLowerCase();
       for (let n = 0; prep.step && prep.step !== 'swap'; n++) {
-        if (n >= 3) throw new Error('준비 단계가 끝나지 않았어요. 다시 말해 주세요.');
+        if (n >= 5) throw new Error('준비 단계가 끝나지 않았어요. 다시 말해 주세요.');
         const tx = prep.transaction;
         const isWrap = prep.step === 'wrap' && low(tx?.to) === low(config.whsk) && /^0x[0-9a-f]+$/i.test(tx?.value || '') && tx.value !== '0x0';
         const isApprove = prep.step === 'approve' && [low(config.whsk), low(config.usdt)].includes(low(tx?.to)) && tx.value === '0x0';
-        if (!tx || tx.from !== address || !(isWrap || isApprove)) throw new Error('준비 거래 대상을 확인할 수 없어요.');
+        // 11-28 매수에 USDT 가 모자라면 HSK 로 먼저 USDT 를 만드는 매도(실행 계약으로 가는 swapOrder, 가스 고정)
+        const isFund = prep.step === 'fund' && low(tx?.to) === low(config.executor) && tx.value === '0x0';
+        if (!tx || tx.from !== address || !(isWrap || isApprove || isFund)) throw new Error('준비 거래 대상을 확인할 수 없어요.');
         await sameWallet(address); // 준비 거래도 다른 네트워크·계정으로 나가면 안 된다(바꾸기는 HSK 가 실려 있다)
         showReceipt({ hash: '' }, `${prep.stepText} · 지갑에서 서명해 주세요`);
         const setupHash = await provider.request({ method: 'eth_sendTransaction', params: [tx] });

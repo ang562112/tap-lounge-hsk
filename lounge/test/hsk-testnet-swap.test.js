@@ -98,9 +98,7 @@ test('매도: 준비가 끝나면 swapOrder(최소 수령량 = 계약 미리보�
   assert.equal(r.swap.tokenOut, 'USDT');
 });
 
-test('매수: USDT 가 모자라면 막고(매도로 받기), 비중과 상관없이 말한 방향 그대로 간다', async () => {
-  const noUsdt = createHskTestnet({ client: fakeClient({ usdt: 0n }), now: () => NOW });
-  await assert.rejects(noUsdt.prepare(card('buy', '1')), (e) => e.status === 409 && e.code === 'need_usdt' && /매도 주문으로 USDT/.test(e.message));
+test('매수: 비중과 상관없이 말한 방향 그대로 간다(USDT 가 모자라면 아래 11-28 시험: HSK 로 먼저 USDT 만들기)', async () => {
   // WHSK 가 대부분인 지갑(목표 30%)도 매수가 바로 스왑으로 — 예전(v2)에는 '전략이 매도를 요구'로 막혔다
   const heavy = createHskTestnet({ client: fakeClient({ whsk: 10n * E18, usdt: 3n * E18, allowU: 20n * E18 }), now: () => NOW });
   const h = await heavy.prepare(card('buy', '1'));
@@ -179,12 +177,12 @@ test('막힐 주문(한도·급락·가격 검사)은 바꾸기·승인 없이 �
   assert.deepEqual((await room.prepare(card('sell', '1'))).held, { decision: 7, text: '지갑 잔고나 남은 한도보다 큰 주문이라 보류' });
 });
 
-test('새 지갑(파우셋 HSK 만): 매도면 모자란 만큼만 WHSK 로 바꾸고, 매수면 USDT 가 필요하다고 알린다', async () => {
+test('새 지갑(파우셋 HSK 만): 매도면 모자란 만큼만 WHSK 로 바꾼다', async () => {
   const fresh = createHskTestnet({ client: fakeClient({}), now: () => NOW });
   const r = await fresh.prepare(card('sell', '1'));
   assert.equal(r.step, 'wrap');
   assert.equal(BigInt(r.transaction.value), SELL_1, '목표 비중과 상관없이 이번 주문 양만');
-  await assert.rejects(fresh.prepare(card('buy', '1')), (e) => e.status === 409 && e.code === 'need_usdt');
+  assert.equal((await fresh.prepare(card('buy', '1'))).step, 'wrap', '매수도 막지 않고 USDT 만들 HSK 바꾸기부터');
   // HSK 가 바꿀 양 + 가스(0.002)에 못 미치면 파우셋 안내
   const poor = createHskTestnet({ client: fakeClient({ hsk: SELL_1 + 1_000_000_000_000_000n }), now: () => NOW });
   await assert.rejects(poor.prepare(card('sell', '1')), (e) => e.status === 409 && e.code === 'need_hsk' && /파우셋/.test(e.message));
@@ -201,4 +199,46 @@ test('미리보기를 못 읽으면 멈춘다(바꾸기·승인 서명을 받지
   const tiny = await ok.prepare(card('sell', '0.01'));
   const amountIn = decodeFunctionData({ abi: v2Abi, data: tiny.transaction.data }).args[3];
   assert.equal((amountIn * PRICE) / E18, 10_000n);
+});
+
+test('11-28 "테스트넷 달러나 HSK로 거래되게": 매수에 USDT 가 모자라면 HSK 로 먼저 USDT 를 만든다(바꾸기 → 승인 → fund 매도)', async () => {
+  const unit = 10n ** 12n; // 18자리 USDT 의 마이크로 단위
+  // 1) HSK 만 있는 지갑: 팔 WHSK 가 없으니 바꾸기부터 — 1 테더 매수 + 4% 여유만큼
+  const fundMicro = (1_000_000n * 104n) / 100n + 1n;
+  const fundIn = ceilDiv(fundMicro * E18, PRICE);
+  const fresh = createHskTestnet({ client: fakeClient({}), now: () => NOW });
+  const w = await fresh.prepare(card('buy', '1'));
+  assert.equal(w.step, 'wrap');
+  assert.equal(BigInt(w.transaction.value), fundIn);
+  assert.match(w.stepText, /매수에 쓸 USDT/);
+  // 2) WHSK 는 있는데 승인이 없으면 WHSK 승인
+  const a = await createHskTestnet({ client: fakeClient({ whsk: fundIn }), now: () => NOW }).prepare(card('buy', '1'));
+  assert.equal(a.step, 'approve');
+  assert.equal(a.transaction.to, deployment.whsk);
+  // 3) 준비가 끝나면 실행 계약으로 가는 매도(fund) — 주문 번호는 카드 번호와 다르다
+  const client = fakeClient({ whsk: fundIn, allowW: 20n * E18 });
+  const f = await createHskTestnet({ client, now: () => NOW }).prepare(card('buy', '1'));
+  assert.equal(f.step, 'fund');
+  assert.equal(f.transaction.to, deployment.executor);
+  assert.equal(f.transaction.gas, '0x7a120');
+  const d = decodeFunctionData({ abi: v2Abi, data: f.transaction.data });
+  assert.equal(d.functionName, 'swapOrder');
+  assert.deepEqual([d.args[2], d.args[3]], [1, fundIn]);
+  assert.notEqual(d.args[1], card('buy', '1').id);
+  assert.deepEqual(client.calls.simulate, ['swapOrder']);
+  // 4) USDT 가 조금 있으면 모자란 만큼만
+  const part = await createHskTestnet({ client: fakeClient({ whsk: E18, allowW: 20n * E18, usdt: 600_000n * unit }), now: () => NOW }).prepare(card('buy', '1'));
+  const pd = decodeFunctionData({ abi: v2Abi, data: part.transaction.data });
+  assert.equal(pd.args[3], ceilDiv(((400_000n * 104n) / 100n + 1n) * E18, PRICE));
+  // 5) 1회 한도(5 USDT)를 넘는 만들기는 하지 않는다 · HSK 가 모자라면 파우셋 안내
+  await assert.rejects(createHskTestnet({ client: fakeClient({}), now: () => NOW }).prepare(card('buy', '5')), (e) => e.code === 'need_usdt' && /1회 한도/.test(e.message));
+  await assert.rejects(createHskTestnet({ client: fakeClient({ hsk: 1000n }), now: () => NOW }).prepare(card('buy', '1')), (e) => e.code === 'need_hsk' && /파우셋/.test(e.message));
+});
+
+test('영수증: 준비 거래로 실행 계약에 보낸 fund 매도도 받는다(매수 swapOrder 는 준비 거래가 아니다)', async () => {
+  const sell = encodeFunctionData({ abi: v2Abi, functionName: 'swapOrder', args: [2n, `0x${'cd'.repeat(32)}`, 1, 10n ** 16n, 0n, 1n] });
+  const buy = encodeFunctionData({ abi: v2Abi, functionName: 'swapOrder', args: [2n, `0x${'cd'.repeat(32)}`, 0, 10n ** 16n, 0n, 1n] });
+  const make = (input) => createHskTestnet({ client: { ...fakeClient(), getTransactionReceipt: async ({ hash }) => ({ from: OWNER, to: deployment.executor, status: 'success', transactionHash: hash, logs: [] }), getTransaction: async () => ({ input }) }, now: () => NOW });
+  assert.equal((await make(sell).receipt({ address: OWNER, hash: `0x${'ab'.repeat(32)}`, action: 'setup' })).status, 'confirmed');
+  await assert.rejects(make(buy).receipt({ address: OWNER, hash: `0x${'ab'.repeat(32)}`, action: 'setup' }), (e) => e.status === 409);
 });
